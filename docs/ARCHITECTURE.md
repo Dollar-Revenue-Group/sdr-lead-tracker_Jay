@@ -5,7 +5,7 @@ An internal intelligence system for tracking the calling leads DRG assigns to it
 assigned to whom, how fast each SDR uses their leads, and how many days of leads are left.
 
 **Phase 1 (this repo now):** backend database + API. **Phase 2:** web frontend.
-**Phase 3:** auto-assignment agent (and HubSpot sync for usage).
+**Phase 3:** auto-assignment agent.
 
 ## Stack
 
