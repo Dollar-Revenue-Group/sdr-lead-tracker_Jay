@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR Lead Tracker Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain internal architecture board, same format as the CEOCI Signal Agent sheet
+   IDEA: a build board: every piece of the system is a card with its status
+   PICTURE: the card grid itself, coloured by status
+   COLOUR and TYPE: grey ground, white sections, green built / amber waiting / blue dashed to build; Inter
+   LAYOUT: title, legend, numbered sections of cards, rules box at the end */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f4f6,#111418);--sec:light-dark(#fff,#191d23);--line:light-dark(#e5e7eb,#2a3038);
+  --ink:light-dark(#111827,#eef0f3);--mute:light-dark(#4b5563,#a9b0bb);
+  --gF:light-dark(#e9f6ec,#14261a);--gB:light-dark(#4caf63,#3f8f52);--gP:light-dark(#2e9445,#2e9445);
+  --aF:light-dark(#fff4e4,#2b2012);--aB:light-dark(#f4a63a,#b97a26);--aP:light-dark(#f08c00,#d07a00);
+  --bF:light-dark(#edf3ff,#141e30);--bB:light-dark(#4f86e8,#4f7fd4);--bP:light-dark(#2f6fe0,#2f6fe0);
+  --rF:light-dark(#f7f8fa,#14181d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1440px;margin:0 auto;padding:clamp(20px,3vw,44px) max(3vw,14px)}
+h1{font-size:clamp(26px,3.2vw,40px);line-height:1.1;margin:0 0 10px;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 18px;max-width:1150px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 26px;margin:0 0 26px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:16px;height:16px;border-radius:4px;border:1.5px solid}
+.sw.g{background:var(--gF);border-color:var(--gB)}.sw.a{background:var(--aF);border-color:var(--aB)}.sw.b{background:var(--bF);border-color:var(--bB);border-style:dashed}
+section{background:var(--sec);border:1px solid var(--line);border-radius:16px;padding:18px 20px 22px;margin-bottom:24px}
+h2{font-size:21px;font-weight:500;margin:0 0 14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(var(--c,5),minmax(0,1fr))}
+.card{border:1.5px solid var(--gB);background:var(--gF);border-radius:10px;padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px}
+.card h3{margin:0;font-size:15px;font-weight:600}
+.card p{margin:0;font-size:13.5px;line-height:1.45;color:var(--ink);opacity:.88}
+.pill{align-self:flex-start;margin-top:auto;font-size:11px;font-weight:700;color:#fff;background:var(--gP);border-radius:4px;padding:2px 7px;letter-spacing:.02em}
+.card.a{border-color:var(--aB);background:var(--aF)}.card.a .pill{background:var(--aP)}
+.card.b{border:1.5px dashed var(--bB);background:var(--bF)}.card.b .pill{background:var(--bP)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.two section{margin-bottom:0}
+.rules{background:var(--rF);border:1px solid var(--line);border-radius:10px;padding:14px 18px 14px 34px;margin:0}
+.rules li{margin:4px 0}
+.foot{color:var(--mute);font-size:13px;margin-top:22px}
+@media(max-width:1200px){.grid{--c:4!important}.grid.s{--c:5!important}}
+@media(max-width:980px){.grid{--c:3!important}.grid.s{--c:3!important}.two{grid-template-columns:1fr}}
+@media(max-width:640px){.grid,.grid.s{--c:1!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>SDR Lead Tracker — Architecture (v1, 2 Dec)</h1>
+<p class="sub">Built by DRG for its SDR team: Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks. The engine is a Supabase (Postgres) database with its own functions and analytics, in the GitHub repo <i>Dollar-Revenue-Group/sdr-lead-tracker_Jay</i>. It is tested, but not yet deployed. The front end will be a private web app with a login. Leads come in only by CSV upload. No data providers or CRM are connected.</p>
+<div class="legend">
+  <span><i class="sw g"></i>Built (tested)</span>
+  <span><i class="sw a"></i>Built — waiting on an input</span>
+  <span><i class="sw b"></i>To build</span>
+</div>
+
+<section>
+<h2>1 · What feeds the tracker</h2>
+<div class="grid" id="s1"></div>
+</section>
+
+<section>
+<h2>2 · The engine, step by step</h2>
+<div class="grid" id="s2"></div>
+</section>
+
+<section>
+<h2>3 · Front end (web app)</h2>
+<div class="grid s" id="s3" style="--c:5"></div>
+</section>
+
+<div class="two">
+<section>
+<h2>4 · Later: automation (phase 3)</h2>
+<div class="grid" id="s4" style="--c:3"></div>
+</section>
+<section>
+<h2>5 · Rules agreed</h2>
+<ul class="rules" id="s5"></ul>
+</section>
+</div>
+
+<p class="foot">Order of work: Jay reviews the backend → deploy to Supabase → build the front end → test with real CSVs and a week of real assignments → phase 3 automation.</p>
+</div>
+
+<script>
+{
+const B='BUILT',W=t=>['a',t],T=['b','TO BUILD'];
+const S1=[
+ ['CSV lead upload','Jay uploads any lead CSV, with an optional label such as "Fintech list – Dec". Rows are checked, duplicates are skipped, and new leads join the pool. The upload screen is in section 3.',B],
+ ['Daily assignment','Monday to Friday, Jay hands leads to the 4 SDRs as one split for the day. The oldest leads in the pool go out first.',B],
+ ['Daily usage log','How many leads each SDR used that day, plus optional dials, connects and meetings booked. Entered by hand.',B],
+ ['SDR roster','All 4 SDRs are loaded. An SDR can be added, paused or renamed later without losing history.',B],
+ ['Holidays','Company holidays are skipped in runway maths, like weekends. The table is built but empty.',W('NEED HOLIDAY LIST')]
+];
+const S2=[
+ ['1. Settings','"Today" is set by US Eastern time. Working days are Monday to Friday. Usage is averaged over the last 10 working days. Stock is Low under 5 days and Critical under 2. A phone number is required. There is no default target.',B],
+ ['2. Read the CSV','The browser reads the file and sends its rows. Column names are matched loosely, so "First Name", "first_name" and "FirstName" all work.',B],
+ ['3. Validate','A row with no phone number of at least 7 digits is invalid, and so is a row with no email, phone or LinkedIn. If a cell holds several numbers, the first is used.',B],
+ ['4. Dedupe','Each lead is matched on its email, else its phone, else its LinkedIn. Duplicates are checked within the file and against every lead ever uploaded. The result shows total, new, duplicate and invalid counts.',B],
+ ['5. Lead pool','Each upload is saved as a batch. Its leads wait as Available, with the original CSV row kept.',B],
+ ['6. Assign one SDR','Gives one SDR the N oldest available leads, optionally from a single upload. If the pool is short it fails, unless partial assignment is allowed. A count-only option records leads given outside the system.',B],
+ ['7. Daily split','Assigns all 4 SDRs in one go. If the pool can\'t cover the total, nothing is assigned.',B],
+ ['8. Undo','Deletes a wrong assignment. Its leads go back into the pool.',B],
+ ['9. Log usage','One entry per SDR per day. Logging the same SDR and day again overwrites it, so corrections are easy.',B],
+ ['10. Burn rate','Each SDR\'s average leads used per logged day, over the last 10 working days. An SDR with no usage logged yet has no rate and is left out of runway.',B],
+ ['11. SDR stats','Assigned, used and in hand; today, this week and this month; days in hand, % used, share of all leads assigned, and connect rate. A warning shows if usage is more than assigned.',B],
+ ['12. Team runway','Pool plus in hand, divided by the team\'s daily use, gives working days left. Also shows the run-out date, leads needed per week, the shortfall for the next 5 days, and Healthy / Low / Critical.',B],
+ ['13. Forecast','Day by day for the next N working days: opening stock, use, closing stock, % covered, and leads still to source. Answers "will we last 1, 2, 3 days?"',B],
+ ['14. History','Day by day and week by week, per SDR and for the team. Per upload: new, duplicates, invalid and % used up. Also the pool broken down by upload label.',B],
+ ['15. Activity log','Every upload, assignment, undo and usage entry, with who did it (Jay or the agent) and when. Entries can\'t be edited or deleted.',B],
+ ['16. Security','Row-level security is on for every table. Only signed-in users can read or write. The agent\'s key stays on the server.',B],
+ ['17. Tests','A local Postgres run covers import, dedupe, re-upload, daily split, a short pool, corrections, undo and every view. All pass.',B],
+ ['18. Deploy to Supabase','Run the 4 migration files and the seed file on the chosen Supabase project.',W('WHICH PROJECT?')],
+ ['19. Login accounts','Create Jay\'s Supabase login, plus one for anyone else who needs access.',T],
+ ['20. Hosting','A Netlify site for the web app, with the Supabase URL and public key in its settings.',W('WHICH NETLIFY ACCOUNT?')]
+];
+const S3=[
+ ['Login','Email login through Supabase. Without it, nothing is visible.'],
+ ['Dashboard','Pool, in hand, runway days and status, run-out date, weekly need, a forecast chart, and in hand per SDR.'],
+ ['Assign today','A split form for the 4 SDRs, with the live pool count, each SDR\'s days in hand, and undo.'],
+ ['Log usage','A grid of the 4 SDRs for today. Past days can be edited.'],
+ ['CSV upload','Drop a file, preview the rows and columns, upload, then see new, duplicate and invalid counts.'],
+ ['SDR detail','One SDR\'s history, burn rate, days in hand, % used and connect rate.'],
+ ['History','Daily and weekly tables, uploads, and CSV export.'],
+ ['Settings','Holidays, Low and Critical thresholds, and the SDR roster.'],
+ ['Activity log','Who did what and when, with filters.'],
+ ['Mobile view','Assign and log usage from a phone.']
+];
+const S4=[
+ ['Morning auto-assign agent','Each working morning it reads every SDR\'s burn rate and leads in hand, works out the split, and assigns it as "agent". Still to decide: whether Jay approves first or it runs on its own.'],
+ ['Low-stock alert','When runway turns Low or Critical, Jay gets a message with the number of leads needed. The channel is still to decide.'],
+ ['Automated lead gen','Refills the pool when runway is low. Sources will be chosen later; none are connected now.']
+];
+const S5=[
+ 'Leads come in only by CSV upload. No data providers or CRM are connected until Jay asks.',
+ 'Rows without a phone number are rejected.',
+ 'Duplicates are matched on email, then phone, then LinkedIn, against everything ever uploaded.',
+ '"Today" is set by US Eastern time. Working days are Monday to Friday, minus company holidays.',
+ 'There is no default daily target. Rates come only from usage that has been logged.',
+ 'The oldest leads are assigned first. If the pool can\'t cover a daily split, nothing is assigned.',
+ 'Usage is entered by hand, one entry per SDR per day. Re-entering a day overwrites it.',
+ 'Every action is logged with who did it: Jay or the agent.',
+ 'Jay reviews the backend before the front end is built.'
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};
+document.getElementById('s1').innerHTML=S1.map(card).join('');
+document.getElementById('s2').innerHTML=S2.map(card).join('');
+document.getElementById('s3').innerHTML=S3.map(([h,p])=>card([h,p,T])).join('');
+document.getElementById('s4').innerHTML=S4.map(([h,p])=>card([h,p,T])).join('');
+document.getElementById('s5').innerHTML=S5.map(r=>`<li>${esc(r)}</li>`).join('');
+}
+</script>
+</body>
+</html>
