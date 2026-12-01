@@ -95,6 +95,30 @@ select week_start, full_name, assigned, used, days_logged, avg_used_per_day from
 select file_name, source, total_rows, inserted_rows, duplicate_rows, invalid_rows, available, assigned, pct_consumed
   from v_batch_stats order by uploaded_at;
 
+-- 7) Unknown provider is rejected
+do $$ begin
+  perform import_lead_batch('x.csv', '[]'::jsonb, 'ZoomInfo');
+  raise exception 'should not reach here';
+exception when others then
+  assert sqlerrm like 'Unknown source%', 'unexpected error: ' || sqlerrm;
+end $$;
+
+-- 8) HubSpot export headers: Record ID, Mobile Phone Number, multi-phone cell
+select import_lead_batch('hubspot_export.csv',
+  '[{"Record ID":"90001","First Name":"Hub","Last Name":"Spot","Email":"hub.spot@example.net","Mobile Phone Number":"+1 777 123 4567, +1 777 000 0000","Company Name":"HSCo"}]'::jsonb,
+  'HubSpot') as hubspot_import;
+do $$ begin
+  assert (select hubspot_contact_id from leads where email='hub.spot@example.net') = '90001', 'HubSpot Record ID not captured';
+  assert (select dedupe_key from leads where email='hub.spot@example.net') = 'e:hub.spot@example.net', 'bad dedupe key';
+  assert (select value #>> '{}' from settings where key='timezone') = 'America/New_York', 'timezone';
+  assert (select setting_num('default_daily_target', 0)) = 400, 'default target';
+end $$;
+
+\echo '=== v_provider_stats ==='
+select provider, kind, uploads, rows_uploaded, new_leads, duplicates, invalid,
+       unique_callable_pct, duplicate_pct, no_phone_or_invalid_pct, available, assigned
+  from v_provider_stats order by provider;
+
 \echo '=== v_pool_by_source ==='
 select * from v_pool_by_source;
 

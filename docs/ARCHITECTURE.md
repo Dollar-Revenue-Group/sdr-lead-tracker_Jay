@@ -19,7 +19,7 @@ assigned to whom, how fast each SDR uses their leads, and how many days of leads
 
 ```mermaid
 flowchart LR
-  CSV[CSV export<br/>Apollo / Clay / Molesets] -->|PapaParse in browser| FE[Web app<br/>Netlify]
+  CSV[CSV export<br/>Apollo / Clay / Prospeo /<br/>Forager / Moltsets / HubSpot] -->|PapaParse in browser| FE[Web app<br/>Netlify]
   FE -->|rpc import_lead_batch| DB[(Supabase Postgres)]
   FE -->|rpc assign_leads / assign_daily_split| DB
   FE -->|rpc log_usage| DB
@@ -41,20 +41,21 @@ erDiagram
 
 | Table | One row per | Key columns |
 |---|---|---|
+| `data_providers` | source | Apollo, Clay, Prospeo, Forager and Moltsets (data providers) and HubSpot (CRM). Every upload must name one. |
 | `sdrs` | SDR | name, email, `daily_target` (optional), `is_active` |
-| `lead_batches` | CSV upload | file name, source, list name, total / inserted / duplicate / invalid counts |
-| `leads` | lead in the pool | contact fields, original CSV row (`raw`), `dedupe_key`, `status` (available → assigned), assigned SDR |
+| `lead_batches` | CSV upload | file name, source (a provider), list name, total / inserted / duplicate / invalid counts |
+| `leads` | lead in the pool | contact fields, `hubspot_contact_id` (HubSpot Record ID, when the CSV has one), original CSV row (`raw`), `dedupe_key`, `status` (available → assigned), assigned SDR |
 | `assignments` | handover of N leads to an SDR on a date | `lead_count`, `source` = `pool` (real leads pulled), `manual` (count only), or `agent` |
 | `usage_logs` | SDR per day | `leads_used`, plus optional dials, connects and meetings booked |
 | `holidays` | company holiday | excluded from working-day maths, along with Saturday and Sunday |
-| `settings` | tunable | timezone, default daily target, lookback window, buffer / critical thresholds, require phone |
+| `settings` | tunable | timezone (**US Eastern**), default daily target (**400 per SDR**), lookback window (10 working days), buffer / critical thresholds (5 / 2 days), require phone (**on**) |
 | `activity_log` | write action | who did what and when (Jay or the agent). Append-only. |
 
 ## API (RPC functions)
 
 | Function | What it does |
 |---|---|
-| `import_lead_batch(p_file_name, p_rows, p_source, p_list_name, p_notes)` | Takes the CSV rows as JSON. Matches headers loosely, so "First Name", "first_name" and "FirstName" all work, and the Apollo, Clay and HubSpot names for email, phone and LinkedIn are recognised. Dedupes within the file and against everything already uploaded, using email, then phone, then LinkedIn. Rejects rows with no phone. Returns `{total, inserted, duplicates, invalid, pool_available_now}`. |
+| `import_lead_batch(p_file_name, p_rows, p_source, p_list_name, p_notes)` | Takes the CSV rows as JSON. The source must be a known provider. Matches headers loosely, so "First Name", "first_name" and "FirstName" all work, and the Apollo, Clay, Prospeo, Forager, Moltsets and HubSpot names for email, phone, LinkedIn and Record ID are recognised. If a cell holds several phone numbers, the first one is used. Dedupes within the file and against everything already uploaded, using email, then phone, then LinkedIn. Rejects rows with no phone. Returns `{total, inserted, duplicates, invalid, pool_available_now}`. |
 | `assign_leads(p_sdr_id, p_count, p_assigned_on, p_from_pool, p_batch_id, p_allow_partial, p_notes)` | Assigns N leads to one SDR. By default it pulls the oldest available leads from the pool (first in, first out). If the pool is short it fails, unless `p_allow_partial` is set. With `p_from_pool = false` it records a count only. |
 | `assign_daily_split(p_allocations, p_assigned_on, p_from_pool)` | Assigns the whole day's split in one call, e.g. `[{"sdr_id":…,"count":60}, …]`. All or nothing: if the pool can't cover the total, nothing is assigned. |
 | `delete_assignment(p_assignment_id)` | Undoes a mistaken assignment. Its leads go back into the pool. |
@@ -72,12 +73,14 @@ erDiagram
 | `v_weekly_summary` | Week-by-week totals and average use per day, per SDR. |
 | `v_batch_stats` | Per CSV upload: inserted, duplicates, invalid, still available, % consumed. |
 | `v_pool_by_source` | Available leads broken down by source and list. |
+| `v_provider_stats` | Provider quality: per provider, rows uploaded, new unique callable leads %, duplicate %, no-phone or invalid %, and available vs assigned. Shows which provider is worth the credits. |
 
 ### Key definitions
 
 - **In hand** = leads assigned to an SDR minus leads they have logged as used.
-- **Daily burn** = an SDR's average leads used per logged day, over the last 10 working days. Until an SDR has usage logged, their target is used instead (`burn_basis = 'target'`, default 100 per day).
+- **Daily burn** = an SDR's average leads used per logged day, over the last 10 working days. Until an SDR has usage logged, their target is used instead (`burn_basis = 'target'`, default 400 per day, so 1,600 a day for the team and 8,000 a week).
 - **Runway** = (pool + in hand) ÷ team daily burn, in working days (Monday to Friday, minus holidays).
+- **Today** = the current date in US Eastern time.
 
 ## Security
 
@@ -92,5 +95,5 @@ erDiagram
 ## Roadmap
 
 1. **Frontend:** dashboard (KPIs and runway), daily assignment screen, usage logging, CSV upload with a preview, and history.
-2. **Usage sync:** pull SDR call activity from HubSpot so usage doesn't need manual entry.
+2. **HubSpot sync:** pull SDR call activity from HubSpot so usage doesn't need manual entry, and push assigned leads into HubSpot with the SDR as contact owner. Matching uses `hubspot_contact_id` or email.
 3. **Agent:** each morning, read `v_sdr_stats`, decide each SDR's split from their burn rate and what they still have in hand, call `assign_daily_split`, and alert on Slack or Google Chat when runway is low.

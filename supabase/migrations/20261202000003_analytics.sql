@@ -226,3 +226,40 @@ select coalesce(b.source, 'unknown') as source,
   from leads l join lead_batches b on b.id = l.batch_id
  where l.status = 'available'
  group by 1, 2;
+
+-- ---------------------------------------------------------------------
+-- Provider quality — which source gives the most unique, callable leads
+-- (Apollo, Clay, Prospeo, Forager, Moltsets, HubSpot)
+-- ---------------------------------------------------------------------
+create or replace view v_provider_stats with (security_invoker = true) as
+with b as (
+  select source,
+         count(*)            as uploads,
+         sum(total_rows)     as rows_uploaded,
+         sum(inserted_rows)  as new_leads,
+         sum(duplicate_rows) as duplicates,
+         sum(invalid_rows)   as invalid,
+         max(uploaded_at)    as last_upload_at
+    from lead_batches group by source
+), l as (
+  select b2.source,
+         count(*) filter (where l.status = 'available')  as available,
+         count(*) filter (where l.status <> 'available') as assigned
+    from leads l join lead_batches b2 on b2.id = l.batch_id
+   group by b2.source
+)
+select p.name as provider, p.kind,
+       coalesce(b.uploads, 0)       as uploads,
+       coalesce(b.rows_uploaded, 0) as rows_uploaded,
+       coalesce(b.new_leads, 0)     as new_leads,
+       coalesce(b.duplicates, 0)    as duplicates,
+       coalesce(b.invalid, 0)       as invalid,
+       round(100.0 * b.new_leads  / nullif(b.rows_uploaded, 0), 1) as unique_callable_pct,
+       round(100.0 * b.duplicates / nullif(b.rows_uploaded, 0), 1) as duplicate_pct,
+       round(100.0 * b.invalid    / nullif(b.rows_uploaded, 0), 1) as no_phone_or_invalid_pct,
+       coalesce(l.available, 0)     as available,
+       coalesce(l.assigned, 0)      as assigned,
+       b.last_upload_at
+  from data_providers p
+  left join b on b.source = p.name
+  left join l on l.source = p.name;
