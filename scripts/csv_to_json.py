@@ -1,4 +1,4 @@
-"""Convert a CSV export (Apollo, Clay, HubSpot, etc.) into the JSON array that
+"""Convert a lead CSV into the JSON array that
 import_lead_batch() expects. Handy for testing or bulk loads from the command line.
 
 Usage: python3 scripts/csv_to_json.py leads.csv > leads.json

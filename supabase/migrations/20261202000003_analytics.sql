@@ -6,9 +6,9 @@
 --   in_hand        = leads assigned to an SDR that they haven't used yet
 --                    (total assigned - total used)
 --   daily burn     = an SDR's average leads used per logged working day over the
---                    last `usage_lookback_days` working days. Until an SDR has
---                    any usage logged, their daily_target (or default_daily_target)
---                    is used instead -> burn_basis = 'target'
+--                    last `usage_lookback_days` working days. There is no default
+--                    target: an SDR with no usage logged yet has no burn rate and is
+--                    left out of runway maths until they do.
 --   runway (days)  = stock / daily burn, counted in working days (Mon-Fri, minus holidays)
 -- =====================================================================
 
@@ -19,8 +19,7 @@ create or replace view v_sdr_stats with (security_invoker = true) as
 with p as (
   select app_today()                                        as today,
          date_trunc('week', app_today())::date              as week_start,
-         date_trunc('month', app_today())::date             as month_start,
-         setting_num('default_daily_target', 100)           as default_target
+         date_trunc('month', app_today())::date             as month_start
 ),
 lookback as (
   select day from last_working_days((select today from p),
@@ -52,7 +51,6 @@ u as (
 ),
 base as (
   select s.id as sdr_id, s.full_name, s.is_active,
-         coalesce(s.daily_target, (select default_target from p))::numeric       as daily_target,
          coalesce(a.total_assigned, 0)       as total_assigned,
          coalesce(u.total_used, 0)           as total_used,
          coalesce(a.assigned_today, 0)       as assigned_today,
@@ -73,10 +71,8 @@ base as (
 )
 select b.*,
        b.total_assigned - b.total_used                                         as in_hand,
-       coalesce(b.avg_daily_used, b.daily_target)                              as daily_burn,
-       case when b.avg_daily_used is null then 'target' else 'actual' end      as burn_basis,
-       round((b.total_assigned - b.total_used)
-             / nullif(coalesce(b.avg_daily_used, b.daily_target), 0), 1)      as days_in_hand,
+       b.avg_daily_used                                                        as daily_burn,
+       round((b.total_assigned - b.total_used) / nullif(b.avg_daily_used, 0), 1) as days_in_hand,
        round(100.0 * b.total_used / nullif(b.total_assigned, 0), 1)           as utilisation_pct,
        round(100.0 * b.total_assigned
              / nullif(sum(b.total_assigned) over (), 0), 1)                    as share_of_assigned_pct,
@@ -92,6 +88,7 @@ with s as (
   select coalesce(sum(greatest(in_hand, 0)), 0)  as in_hand_total,
          coalesce(sum(daily_burn), 0)            as team_daily_burn,
          count(*)                                as active_sdrs,
+         count(*) filter (where daily_burn is not null) as sdrs_with_usage,
          coalesce(sum(assigned_today), 0)        as assigned_today,
          coalesce(sum(used_today), 0)            as used_today,
          coalesce(sum(assigned_this_week), 0)    as assigned_this_week,
@@ -220,46 +217,10 @@ select b.id as batch_id, b.file_name, b.source, b.list_name, b.uploaded_at, b.up
 
 -- Available pool broken down by source / list
 create or replace view v_pool_by_source with (security_invoker = true) as
-select coalesce(b.source, 'unknown') as source,
+select coalesce(b.source, '—')       as source,
        coalesce(b.list_name, '—')    as list_name,
        count(*)                      as available
   from leads l join lead_batches b on b.id = l.batch_id
  where l.status = 'available'
  group by 1, 2;
 
--- ---------------------------------------------------------------------
--- Provider quality — which source gives the most unique, callable leads
--- (Apollo, Clay, Prospeo, Forager, Moltsets, HubSpot)
--- ---------------------------------------------------------------------
-create or replace view v_provider_stats with (security_invoker = true) as
-with b as (
-  select source,
-         count(*)            as uploads,
-         sum(total_rows)     as rows_uploaded,
-         sum(inserted_rows)  as new_leads,
-         sum(duplicate_rows) as duplicates,
-         sum(invalid_rows)   as invalid,
-         max(uploaded_at)    as last_upload_at
-    from lead_batches group by source
-), l as (
-  select b2.source,
-         count(*) filter (where l.status = 'available')  as available,
-         count(*) filter (where l.status <> 'available') as assigned
-    from leads l join lead_batches b2 on b2.id = l.batch_id
-   group by b2.source
-)
-select p.name as provider, p.kind,
-       coalesce(b.uploads, 0)       as uploads,
-       coalesce(b.rows_uploaded, 0) as rows_uploaded,
-       coalesce(b.new_leads, 0)     as new_leads,
-       coalesce(b.duplicates, 0)    as duplicates,
-       coalesce(b.invalid, 0)       as invalid,
-       round(100.0 * b.new_leads  / nullif(b.rows_uploaded, 0), 1) as unique_callable_pct,
-       round(100.0 * b.duplicates / nullif(b.rows_uploaded, 0), 1) as duplicate_pct,
-       round(100.0 * b.invalid    / nullif(b.rows_uploaded, 0), 1) as no_phone_or_invalid_pct,
-       coalesce(l.available, 0)     as available,
-       coalesce(l.assigned, 0)      as assigned,
-       b.last_upload_at
-  from data_providers p
-  left join b on b.source = p.name
-  left join l on l.source = p.name;

@@ -70,7 +70,7 @@ $$;
 create or replace function import_lead_batch(
   p_file_name text,
   p_rows      jsonb,
-  p_source    text,
+  p_source    text default null,
   p_list_name text default null,
   p_notes     text default null,
   p_actor     text default 'jay'
@@ -84,11 +84,6 @@ declare
 begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
     raise exception 'p_rows must be a JSON array of row objects';
-  end if;
-
-  if not exists (select 1 from data_providers where name = p_source and is_active) then
-    raise exception 'Unknown source "%". Use one of: %', p_source,
-      (select string_agg(name, ', ' order by name) from data_providers where is_active);
   end if;
 
   v_total := jsonb_array_length(p_rows);
@@ -122,9 +117,7 @@ begin
       coalesce(n->>'title', n->>'jobtitle', n->>'position')                           as title,
       coalesce(n->>'linkedin', n->>'linkedinurl', n->>'personlinkedinurl',
                n->>'linkedinprofile', n->>'linkedinprofileurl')                       as linkedin_url,
-      coalesce(n->>'country', n->>'personcountry', n->>'contactcountry')              as country,
-      coalesce(n->>'recordid', n->>'hubspotrecordid', n->>'hubspotcontactid',
-               n->>'contactid', n->>'hsobjectid')                                     as hubspot_contact_id
+      coalesce(n->>'country', n->>'personcountry', n->>'contactcountry')              as country
     from src
   )
   select m.*,
@@ -146,11 +139,11 @@ begin
   v_valid := v_total - v_valid;            -- rows remaining (valid)
 
   insert into leads (batch_id, first_name, last_name, full_name, email, phone, company,
-                     title, linkedin_url, country, hubspot_contact_id, raw, dedupe_key)
+                     title, linkedin_url, country, raw, dedupe_key)
   select distinct on (dedupe_key)
          v_batch_id, first_name, last_name,
          coalesce(full_name, nullif(btrim(concat_ws(' ', first_name, last_name)), '')),
-         email, phone, company, title, linkedin_url, country, hubspot_contact_id, raw, dedupe_key
+         email, phone, company, title, linkedin_url, country, raw, dedupe_key
     from _staged
    order by dedupe_key, ord
   on conflict (dedupe_key) do nothing;

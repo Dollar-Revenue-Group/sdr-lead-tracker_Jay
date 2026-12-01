@@ -18,7 +18,6 @@ create table if not exists settings (
 
 insert into settings (key, value, description) values
   ('timezone',             '"America/New_York"', 'Timezone used to decide what "today" is (US Eastern)'),
-  ('default_daily_target', '400',            'Leads per SDR per working day, used until an SDR has real usage history'),
   ('usage_lookback_days',  '10',             'Working days of usage history used to compute the average daily burn'),
   ('buffer_days',          '5',              'Runway (working days) below which inventory is flagged LOW'),
   ('critical_days',        '2',              'Runway (working days) below which inventory is flagged CRITICAL'),
@@ -32,7 +31,6 @@ create table if not exists sdrs (
   id           uuid primary key default gen_random_uuid(),
   full_name    text not null unique,
   email        text unique,
-  daily_target integer check (daily_target is null or daily_target > 0), -- null = use settings.default_daily_target
   is_active    boolean not null default true,
   started_on   date,
   created_at   timestamptz not null default now()
@@ -47,31 +45,12 @@ create table if not exists holidays (
 );
 
 -- ---------------------------------------------------------------------
--- Data providers & CRM — every CSV upload must name one of these as its source
--- ---------------------------------------------------------------------
-create table if not exists data_providers (
-  name       text primary key,
-  kind       text not null default 'data_provider' check (kind in ('data_provider','crm','other')),
-  is_active  boolean not null default true,
-  created_at timestamptz not null default now()
-);
-
-insert into data_providers (name, kind) values
-  ('Apollo',   'data_provider'),
-  ('Clay',     'data_provider'),
-  ('Prospeo',  'data_provider'),
-  ('Forager',  'data_provider'),
-  ('Moltsets', 'data_provider'),
-  ('HubSpot',  'crm')
-on conflict (name) do nothing;
-
--- ---------------------------------------------------------------------
 -- Lead batches — one row per CSV upload
 -- ---------------------------------------------------------------------
 create table if not exists lead_batches (
   id             uuid primary key default gen_random_uuid(),
   file_name      text not null,
-  source         text not null references data_providers(name) on update cascade,
+  source         text,                 -- optional free-text label for where the list came from
   list_name      text,                 -- segment / campaign / ICP label
   uploaded_by    text not null default 'jay',
   uploaded_at    timestamptz not null default now(),
@@ -121,7 +100,6 @@ create table if not exists leads (
   title           text,
   linkedin_url    text,
   country         text,
-  hubspot_contact_id text,                             -- HubSpot Record ID, when the CSV has one (for future CRM sync)
   raw             jsonb not null default '{}'::jsonb,  -- full original CSV row
   dedupe_key      text not null unique,                -- e:<email> | p:<digits> | l:<linkedin>
   status          lead_status not null default 'available',
@@ -134,7 +112,6 @@ create index if not exists leads_status_idx     on leads (status, created_at);
 create index if not exists leads_batch_idx      on leads (batch_id, status);
 create index if not exists leads_assignment_idx on leads (assignment_id);
 create index if not exists leads_sdr_idx        on leads (assigned_sdr_id);
-create index if not exists leads_hubspot_idx    on leads (hubspot_contact_id) where hubspot_contact_id is not null;
 
 -- ---------------------------------------------------------------------
 -- Usage logs — how many leads each SDR consumed per day (one row per SDR per day)

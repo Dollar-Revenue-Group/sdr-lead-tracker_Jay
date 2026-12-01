@@ -3,15 +3,15 @@
 set client_min_messages = warning;
 
 -- 1) CSV import: 503 rows -> 500 inserted, 2 in-file duplicates, 1 invalid (no phone/email)
-select import_lead_batch('sample_apollo_export.csv', :'rows1'::jsonb, 'Apollo', 'US VP Sales') as import_1_result;
+select import_lead_batch('sample_export.csv', :'rows1'::jsonb, 'List A', 'US VP Sales') as import_1_result;
 do $$ begin
-  assert (select inserted_rows from lead_batches where file_name='sample_apollo_export.csv') = 500, 'expected 500 inserted';
-  assert (select duplicate_rows from lead_batches where file_name='sample_apollo_export.csv') = 2,  'expected 2 duplicates';
-  assert (select invalid_rows  from lead_batches where file_name='sample_apollo_export.csv') = 1,  'expected 1 invalid';
+  assert (select inserted_rows from lead_batches where file_name='sample_export.csv') = 500, 'expected 500 inserted';
+  assert (select duplicate_rows from lead_batches where file_name='sample_export.csv') = 2,  'expected 2 duplicates';
+  assert (select invalid_rows  from lead_batches where file_name='sample_export.csv') = 1,  'expected 1 invalid';
 end $$;
 
 -- 2) Re-uploading overlapping data: second file has 100 old + 50 new leads
-select import_lead_batch('second_upload.csv', :'rows2'::jsonb, 'Clay', 'US VP Sales') as import_2_result;
+select import_lead_batch('second_upload.csv', :'rows2'::jsonb, 'List B', 'US VP Sales') as import_2_result;
 do $$ begin
   assert (select inserted_rows from lead_batches where file_name='second_upload.csv') = 50,  'expected 50 new';
   assert (select duplicate_rows from lead_batches where file_name='second_upload.csv') = 100, 'expected 100 dupes vs DB';
@@ -73,7 +73,7 @@ end $$;
 select assign_leads((select id from sdrs where full_name='Regina Hirsch'), 50) as reassign;
 
 \echo '=== v_sdr_stats ==='
-select full_name, total_assigned, total_used, in_hand, avg_daily_used, daily_burn, burn_basis,
+select full_name, total_assigned, total_used, in_hand, avg_daily_used, daily_burn,
        days_in_hand, utilisation_pct, share_of_assigned_pct, connect_rate_pct
   from v_sdr_stats order by full_name;
 
@@ -95,29 +95,21 @@ select week_start, full_name, assigned, used, days_logged, avg_used_per_day from
 select file_name, source, total_rows, inserted_rows, duplicate_rows, invalid_rows, available, assigned, pct_consumed
   from v_batch_stats order by uploaded_at;
 
--- 7) Unknown provider is rejected
+-- 7) Settings: US Eastern, no default target; any (or no) source label accepted
+select import_lead_batch('no_label.csv',
+  '[{"First Name":"No","Last Name":"Label","Email":"no.label@example.net","Mobile Phone Number":"+1 777 123 4567, +1 777 000 0000"}]'::jsonb) as unlabeled_import;
 do $$ begin
-  perform import_lead_batch('x.csv', '[]'::jsonb, 'ZoomInfo');
-  raise exception 'should not reach here';
-exception when others then
-  assert sqlerrm like 'Unknown source%', 'unexpected error: ' || sqlerrm;
-end $$;
-
--- 8) HubSpot export headers: Record ID, Mobile Phone Number, multi-phone cell
-select import_lead_batch('hubspot_export.csv',
-  '[{"Record ID":"90001","First Name":"Hub","Last Name":"Spot","Email":"hub.spot@example.net","Mobile Phone Number":"+1 777 123 4567, +1 777 000 0000","Company Name":"HSCo"}]'::jsonb,
-  'HubSpot') as hubspot_import;
-do $$ begin
-  assert (select hubspot_contact_id from leads where email='hub.spot@example.net') = '90001', 'HubSpot Record ID not captured';
-  assert (select dedupe_key from leads where email='hub.spot@example.net') = 'e:hub.spot@example.net', 'bad dedupe key';
   assert (select value #>> '{}' from settings where key='timezone') = 'America/New_York', 'timezone';
-  assert (select setting_num('default_daily_target', 0)) = 400, 'default target';
+  assert not exists (select 1 from settings where key='default_daily_target'), 'default target should not exist';
+  assert (select dedupe_key from leads where email='no.label@example.net') = 'e:no.label@example.net', 'bad dedupe key';
 end $$;
 
-\echo '=== v_provider_stats ==='
-select provider, kind, uploads, rows_uploaded, new_leads, duplicates, invalid,
-       unique_callable_pct, duplicate_pct, no_phone_or_invalid_pct, available, assigned
-  from v_provider_stats order by provider;
+-- 8) A brand-new SDR with no usage logged has no burn rate (no default target)
+insert into sdrs (full_name) values ('Test New SDR');
+do $$ begin
+  assert (select daily_burn from v_sdr_stats where full_name='Test New SDR') is null, 'new SDR should have no burn';
+end $$;
+delete from sdrs where full_name='Test New SDR';
 
 \echo '=== v_pool_by_source ==='
 select * from v_pool_by_source;

@@ -9,7 +9,7 @@
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','data_providers','sdrs','holidays','lead_batches','assignments',
+  foreach t in array array['settings','sdrs','holidays','lead_batches','assignments',
                            'leads','usage_logs','activity_log'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists %I on %I', t || '_authenticated_all', t);

@@ -20,7 +20,7 @@ for f in supabase/migrations/*.sql; do echo "applying $f"; $PSQL -f "$f"; done
 $PSQL -f supabase/seed.sql
 
 # CSV -> JSON (the frontend does the same with PapaParse)
-FIX=tests/fixtures/sample_apollo_export.csv
+FIX=tests/fixtures/sample_export.csv
 ROWS1=$(python3 scripts/csv_to_json.py "$FIX")
 ROWS2=$(python3 - "$FIX" <<'EOF'
 import csv, json, sys
