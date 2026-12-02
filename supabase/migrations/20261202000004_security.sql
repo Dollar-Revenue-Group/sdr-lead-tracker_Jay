@@ -3,13 +3,12 @@
 -- Row Level Security on every table. Only signed-in users (Supabase Auth,
 -- role `authenticated`) can read or write. The public `anon` key alone gets
 -- nothing, so the frontend requires a login.
--- The future agent uses the service_role key, which bypasses RLS.
 -- =====================================================================
 
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','sdrs','holidays','lead_batches','assignments',
+  foreach t in array array['settings','sdrs','holidays','lead_batches','assignments','assignment_returns',
                            'leads','usage_logs','activity_log'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists %I on %I', t || '_authenticated_all', t);
@@ -18,10 +17,13 @@ begin
   end loop;
 end $$;
 
--- Activity log is append-only for users
+-- Activity log and return history are append-only for users
 drop policy if exists activity_log_authenticated_all on activity_log;
 create policy activity_log_read   on activity_log for select to authenticated using (true);
 create policy activity_log_insert on activity_log for insert to authenticated with check (true);
+drop policy if exists assignment_returns_authenticated_all on assignment_returns;
+create policy assignment_returns_read   on assignment_returns for select to authenticated using (true);
+create policy assignment_returns_insert on assignment_returns for insert to authenticated with check (true);
 
 revoke all on all tables    in schema public from anon;
 revoke all on all functions in schema public from anon;

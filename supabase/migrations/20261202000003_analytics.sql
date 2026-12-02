@@ -6,7 +6,7 @@
 --   in_hand        = leads assigned to an SDR that they haven't used yet
 --                    (total assigned - total used)
 --   daily burn     = an SDR's average leads used per logged working day over the
---                    last `usage_lookback_days` working days. There is no default
+--                    last `usage_lookback_days` (15) working days. There is no default
 --                    target: an SDR with no usage logged yet has no burn rate and is
 --                    left out of runway maths until they do.
 --   runway (days)  = stock / daily burn, counted in working days (Mon-Fri, minus holidays)
@@ -23,15 +23,16 @@ with p as (
 ),
 lookback as (
   select day from last_working_days((select today from p),
-                                    (setting_num('usage_lookback_days', 10))::int)
+                                    (setting_num('usage_lookback_days', 15))::int)
 ),
 a as (
   select sdr_id,
-         sum(lead_count)                                                         as total_assigned,
-         sum(lead_count) filter (where assigned_on = (select today from p))      as assigned_today,
-         sum(lead_count) filter (where assigned_on >= (select week_start from p)) as assigned_this_week,
-         sum(lead_count) filter (where assigned_on >= (select month_start from p)) as assigned_this_month,
-         count(distinct assigned_on)                                             as days_assigned,
+         sum(net_count)                                                         as total_assigned,
+         sum(returned_count)                                                    as total_returned,
+         sum(net_count) filter (where assigned_on = (select today from p))      as assigned_today,
+         sum(net_count) filter (where assigned_on >= (select week_start from p)) as assigned_this_week,
+         sum(net_count) filter (where assigned_on >= (select month_start from p)) as assigned_this_month,
+         count(distinct assigned_on) filter (where net_count > 0)               as days_assigned,
          max(assigned_on)                                                        as last_assigned_on
     from assignments group by sdr_id
 ),
@@ -52,6 +53,7 @@ u as (
 base as (
   select s.id as sdr_id, s.full_name, s.is_active,
          coalesce(a.total_assigned, 0)       as total_assigned,
+         coalesce(a.total_returned, 0)       as total_returned,
          coalesce(u.total_used, 0)           as total_used,
          coalesce(a.assigned_today, 0)       as assigned_today,
          coalesce(u.used_today, 0)           as used_today,
@@ -103,8 +105,9 @@ pool as (
 calc as (
   select s.*, pool.*,
          app_today()                                         as today,
-         setting_num('buffer_days', 5)                       as buffer_days,
-         setting_num('critical_days', 2)                     as critical_days,
+         setting_num('target_days', 10)                      as target_days,
+         setting_num('low_days', 7)                          as low_days,
+         setting_num('critical_days', 3)                     as critical_days,
          round(pool.pool_available / nullif(s.team_daily_burn, 0), 1)                     as pool_runway_days,
          round((pool.pool_available + s.in_hand_total) / nullif(s.team_daily_burn, 0), 1) as total_runway_days
     from s cross join pool
@@ -114,14 +117,15 @@ select c.*,
        round(c.team_daily_burn * 5)                                     as weekly_requirement,
        greatest(0, round(c.team_daily_burn * 5) - c.pool_available - c.in_hand_total)
                                                                          as shortfall_next_5_days,
-       greatest(0, round(c.team_daily_burn * c.buffer_days) - c.pool_available - c.in_hand_total)
-                                                                         as leads_needed_for_buffer,
+       round(c.team_daily_burn * c.target_days)                         as target_stock,
+       greatest(0, round(c.team_daily_burn * c.target_days) - c.pool_available - c.in_hand_total)
+                                                                         as leads_needed_to_target,
        case when c.total_runway_days is null then null
             else add_working_days(c.today, floor(c.total_runway_days)::int) end
                                                                          as projected_run_out_date,
        case when c.total_runway_days is null           then 'no data'
             when c.total_runway_days < c.critical_days then 'critical'
-            when c.total_runway_days < c.buffer_days   then 'low'
+            when c.total_runway_days < c.low_days      then 'low'
             else 'healthy' end                                          as stock_status
   from calc c;
 
@@ -163,8 +167,8 @@ end $$;
 -- Daily activity — one row per SDR per day with assignments or usage
 -- ---------------------------------------------------------------------
 create or replace view v_daily_activity with (security_invoker = true) as
-with a as (select sdr_id, assigned_on as day, sum(lead_count) as assigned
-             from assignments group by 1, 2),
+with a as (select sdr_id, assigned_on as day, sum(net_count) as assigned
+             from assignments group by 1, 2 having sum(net_count) > 0),
      u as (select sdr_id, usage_date as day, leads_used as used, dials, connects, meetings_booked
              from usage_logs)
 select coalesce(a.day, u.day)           as day,

@@ -18,9 +18,10 @@ create table if not exists settings (
 
 insert into settings (key, value, description) values
   ('timezone',             '"America/New_York"', 'Timezone used to decide what "today" is (US Eastern)'),
-  ('usage_lookback_days',  '10',             'Working days of usage history used to compute the average daily burn'),
-  ('buffer_days',          '5',              'Runway (working days) below which inventory is flagged LOW'),
-  ('critical_days',        '2',              'Runway (working days) below which inventory is flagged CRITICAL'),
+  ('usage_lookback_days',  '15',             'Working days of usage history used to compute the average daily burn rate'),
+  ('target_days',          '10',             'Target stock: enough leads for this many working days of use'),
+  ('low_days',             '7',              'Runway (working days) below which stock is flagged LOW'),
+  ('critical_days',        '3',              'Runway (working days) below which stock is flagged CRITICAL'),
   ('require_phone',        'true',           'Reject CSV rows that have no phone number (calling leads need one)')
 on conflict (key) do nothing;
 
@@ -62,24 +63,44 @@ create table if not exists lead_batches (
 );
 
 -- ---------------------------------------------------------------------
--- Assignments — one row each time leads are handed to an SDR
--- source = 'pool'   -> specific leads pulled from the lead pool (linked via leads.assignment_id)
---          'manual' -> count-only record (leads handed over outside this system)
---          'agent'  -> created by the future auto-assignment agent
+-- Assignments — one row each time Jay manually hands leads to an SDR
+-- source = 'pool'       -> specific leads pulled from the lead pool (linked via leads.assignment_id)
+--          'count_only' -> a count only (leads handed over outside this system)
+-- returned_count = leads later sent back to the pool (see assignment_returns)
 -- ---------------------------------------------------------------------
 create table if not exists assignments (
   id          uuid primary key default gen_random_uuid(),
   sdr_id      uuid not null references sdrs(id) on delete restrict,
   assigned_on date not null,
   lead_count  integer not null check (lead_count > 0),
-  source      text not null default 'pool' check (source in ('pool','manual','agent')),
+  returned_count integer not null default 0,
+  net_count   integer generated always as (lead_count - returned_count) stored,
+  status      text generated always as (
+                case when returned_count = 0 then 'active'
+                     when returned_count = lead_count then 'reverted'
+                     else 'partially_returned' end) stored,
+  source      text not null default 'pool' check (source in ('pool','count_only')),
   batch_id    uuid references lead_batches(id) on delete set null,
   notes       text,
   created_by  text not null default 'jay',
-  created_at  timestamptz not null default now()
+  created_at  timestamptz not null default now(),
+  check (returned_count between 0 and lead_count)
 );
 create index if not exists assignments_sdr_date_idx on assignments (sdr_id, assigned_on);
 create index if not exists assignments_date_idx     on assignments (assigned_on);
+
+-- ---------------------------------------------------------------------
+-- Assignment returns — every undo (full or partial), with its reason
+-- ---------------------------------------------------------------------
+create table if not exists assignment_returns (
+  id             uuid primary key default gen_random_uuid(),
+  assignment_id  uuid not null references assignments(id) on delete restrict,
+  returned_count integer not null check (returned_count > 0),
+  reason         text not null check (length(btrim(reason)) > 0),
+  returned_by    text not null default 'jay',
+  returned_at    timestamptz not null default now()
+);
+create index if not exists assignment_returns_assignment_idx on assignment_returns (assignment_id);
 
 -- ---------------------------------------------------------------------
 -- Leads — the pool. A lead is 'available' until assigned.
@@ -132,12 +153,12 @@ create table if not exists usage_logs (
 create index if not exists usage_logs_date_idx on usage_logs (usage_date);
 
 -- ---------------------------------------------------------------------
--- Activity log — audit trail of every write (human or agent)
+-- Activity log — audit trail of every write
 -- ---------------------------------------------------------------------
 create table if not exists activity_log (
   id          bigint generated always as identity primary key,
   occurred_at timestamptz not null default now(),
-  actor       text not null,           -- 'jay', 'agent', ...
+  actor       text not null,           -- who did it, e.g. 'jay'
   action      text not null,           -- 'import_batch', 'assign', 'log_usage', ...
   entity      text,
   entity_id   uuid,

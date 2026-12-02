@@ -1,6 +1,6 @@
 -- =====================================================================
 -- SDR Lead Tracker — 002 functions (RPC endpoints)
--- Every write the frontend (and later the agent) makes goes through
+-- Every write the frontend makes goes through
 -- one of these functions, so the rules live in one place.
 -- Call from the frontend with supabase.rpc('<name>', {...}).
 -- =====================================================================
@@ -169,7 +169,8 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- assign_leads: hand N leads to an SDR for a given day
+-- assign_leads: MANUAL assignment — Jay hands N leads to one SDR for a given day.
+-- There is no automatic or bulk split: each SDR is assigned separately by Jay.
 --   p_from_pool = true  -> pulls the oldest available leads (FIFO), optionally only from p_batch_id
 --   p_from_pool = false -> count-only record (leads given outside the system)
 --   p_allow_partial     -> if the pool is short, assign what is there instead of failing
@@ -197,7 +198,7 @@ begin
 
   if not p_from_pool then
     insert into assignments (sdr_id, assigned_on, lead_count, source, batch_id, notes, created_by)
-    values (p_sdr_id, v_day, p_count, 'manual', p_batch_id, p_notes, coalesce(p_actor,'jay'))
+    values (p_sdr_id, v_day, p_count, 'count_only', p_batch_id, p_notes, coalesce(p_actor,'jay'))
     returning id into v_assign_id;
     v_take := p_count;
   else
@@ -211,9 +212,7 @@ begin
     v_take := least(v_available, p_count);
 
     insert into assignments (sdr_id, assigned_on, lead_count, source, batch_id, notes, created_by)
-    values (p_sdr_id, v_day, v_take,
-            case when coalesce(p_actor,'jay') = 'agent' then 'agent' else 'pool' end,
-            p_batch_id, p_notes, coalesce(p_actor,'jay'))
+    values (p_sdr_id, v_day, v_take, 'pool', p_batch_id, p_notes, coalesce(p_actor,'jay'))
     returning id into v_assign_id;
 
     with picked as (
@@ -239,58 +238,102 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- assign_daily_split: assign to several SDRs in one go
--- p_allocations = [{"sdr_id": "...", "count": 120}, ...]
--- All-or-nothing: if the pool can't cover the total, nothing is assigned.
+-- sdr_in_hand: leads an SDR holds that they have not logged as used
 -- ---------------------------------------------------------------------
-create or replace function assign_daily_split(
-  p_allocations jsonb,
-  p_assigned_on date    default null,
-  p_from_pool   boolean default true,
-  p_notes       text    default null,
-  p_actor       text    default 'jay'
+create or replace function sdr_in_hand(p_sdr_id uuid)
+returns integer language sql stable as $$
+  select (coalesce((select sum(net_count) from assignments where sdr_id = p_sdr_id), 0)
+        - coalesce((select sum(leads_used) from usage_logs where sdr_id = p_sdr_id), 0))::int
+$$;
+
+-- ---------------------------------------------------------------------
+-- return_assignment: UNDO — send some or all of an assignment back to the pool
+--
+-- Process:
+--  1. Jay picks the assignment and enters how many leads to return
+--     (blank = everything still outstanding on it) and a reason (required).
+--  2. Checks: the assignment exists and still has leads outstanding; the count
+--     is between 1 and what is outstanding; and the SDR still holds at least
+--     that many unused leads (in hand). Leads an SDR has already logged as used
+--     can't be taken back.
+--  3. Pool assignments: that many of the assignment's leads go back to
+--     Available, unlinked from the SDR. The last leads in the SDR's list go back
+--     first, because an SDR works from the top. Each lead keeps its original
+--     upload time, so it returns to its old place in the queue.
+--     Count-only assignments: only the numbers change, as there are no lead
+--     records to move.
+--  4. The assignment is never deleted. Its returned_count goes up, and its
+--     status becomes 'partially_returned' or 'reverted'. A row in
+--     assignment_returns records the count, the reason, who did it and when.
+--  5. The activity log records the return, and every total, runway figure and
+--     forecast uses the assignment's net count from then on.
+-- ---------------------------------------------------------------------
+create or replace function return_assignment(
+  p_assignment_id uuid,
+  p_reason        text,
+  p_count         integer default null,   -- null = return everything outstanding
+  p_actor         text    default 'jay'
 ) returns jsonb language plpgsql as $$
 declare
-  a        jsonb;
-  v_total  integer;
-  v_pool   integer;
-  results  jsonb := '[]'::jsonb;
+  v_row       assignments;
+  v_remaining integer;
+  v_count     integer;
+  v_in_hand   integer;
+  v_moved     integer := 0;
+  v_name      text;
 begin
-  select coalesce(sum((x->>'count')::int), 0) into v_total from jsonb_array_elements(p_allocations) x;
-  if p_from_pool then
-    select count(*) into v_pool from leads where status = 'available';
-    if v_pool < v_total then
-      raise exception 'Pool has % leads, split needs %', v_pool, v_total;
-    end if;
+  if p_reason is null or length(btrim(p_reason)) = 0 then
+    raise exception 'A reason is required to return leads';
   end if;
-  for a in select * from jsonb_array_elements(p_allocations) loop
-    if coalesce((a->>'count')::int, 0) > 0 then
-      results := results || assign_leads((a->>'sdr_id')::uuid, (a->>'count')::int,
-                                         p_assigned_on, p_from_pool, null, false, p_notes, p_actor);
-    end if;
-  end loop;
-  return jsonb_build_object('total_assigned', v_total, 'assignments', results);
-end $$;
 
--- ---------------------------------------------------------------------
--- delete_assignment: undo a mistaken assignment; its leads go back to the pool
--- ---------------------------------------------------------------------
-create or replace function delete_assignment(p_assignment_id uuid, p_actor text default 'jay')
-returns jsonb language plpgsql as $$
-declare v_returned integer; v_row assignments;
-begin
-  select * into v_row from assignments where id = p_assignment_id;
+  select * into v_row from assignments where id = p_assignment_id for update;
   if not found then raise exception 'Assignment % not found', p_assignment_id; end if;
 
-  update leads set status = 'available', assigned_sdr_id = null, assignment_id = null, assigned_at = null
-   where assignment_id = p_assignment_id and status = 'assigned';
-  get diagnostics v_returned = row_count;
+  v_remaining := v_row.lead_count - v_row.returned_count;
+  if v_remaining = 0 then raise exception 'This assignment has already been fully returned'; end if;
 
-  delete from assignments where id = p_assignment_id;
-  perform log_activity(p_actor, 'delete_assignment', 'assignments', p_assignment_id,
-    jsonb_build_object('sdr_id', v_row.sdr_id, 'lead_count', v_row.lead_count,
-                       'assigned_on', v_row.assigned_on, 'returned_to_pool', v_returned));
-  return jsonb_build_object('deleted', p_assignment_id, 'returned_to_pool', v_returned);
+  v_count := coalesce(p_count, v_remaining);
+  if v_count < 1 or v_count > v_remaining then
+    raise exception 'You can return between 1 and % leads from this assignment', v_remaining;
+  end if;
+
+  v_in_hand := sdr_in_hand(v_row.sdr_id);
+  if v_count > v_in_hand then
+    select full_name into v_name from sdrs where id = v_row.sdr_id;
+    raise exception '% has only % unused leads in hand, so % cannot be returned. Return % or fewer.',
+      v_name, greatest(v_in_hand, 0), v_count, greatest(v_in_hand, 0);
+  end if;
+
+  if v_row.source = 'pool' then
+    with picked as (
+      select id from leads
+       where assignment_id = p_assignment_id and status = 'assigned'
+       order by created_at desc, id desc
+       limit v_count
+       for update
+    )
+    update leads l
+       set status = 'available', assigned_sdr_id = null, assignment_id = null, assigned_at = null
+      from picked where l.id = picked.id;
+    get diagnostics v_moved = row_count;
+  end if;
+
+  update assignments set returned_count = returned_count + v_count where id = p_assignment_id;
+
+  insert into assignment_returns (assignment_id, returned_count, reason, returned_by)
+  values (p_assignment_id, v_count, btrim(p_reason), coalesce(p_actor, 'jay'));
+
+  perform log_activity(p_actor, 'return_assignment', 'assignments', p_assignment_id,
+    jsonb_build_object('sdr_id', v_row.sdr_id, 'assigned_on', v_row.assigned_on,
+                       'returned', v_count, 'leads_back_in_pool', v_moved, 'reason', btrim(p_reason)));
+
+  return jsonb_build_object(
+    'assignment_id', p_assignment_id,
+    'returned', v_count,
+    'leads_back_in_pool', v_moved,
+    'still_assigned', v_remaining - v_count,
+    'status', (select status from assignments where id = p_assignment_id),
+    'pool_available_now', (select count(*) from leads where status = 'available'));
 end $$;
 
 -- ---------------------------------------------------------------------
