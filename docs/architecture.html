@@ -53,7 +53,7 @@ h2{font-size:21px;font-weight:500;margin:0 0 14px}
 <body>
 <div class="wrap">
 <h1>SDR Lead Tracker — Architecture (v3, 2 Dec)</h1>
-<p class="sub">Updated after the 2 Dec review. The engine is a Supabase (Postgres) database in the repo <i>Dollar-Revenue-Group/sdr-lead-tracker_Jay</i>. It's tested, but not yet deployed. The front end will be a web app with a login. Leads come in only by CSV, and Jay assigns them by hand, one SDR at a time. Consumption is measured from the leads assigned to each SDR each day, so there is no usage logging. No data providers or CRM are connected.</p>
+<p class="sub">Updated after the 2 Dec review. The engine is a Supabase (Postgres) database in the team's GitHub repo. It's tested, but not yet deployed. The front end will be a web app with a login. Leads come in only by CSV, and they are assigned by hand, one SDR at a time. Consumption is measured from the leads assigned to each SDR each day, so there is no usage logging. No data providers or CRM are connected.</p>
 <div class="legend">
   <span><i class="sw g"></i>Built (tested, not deployed)</span>
   <span><i class="sw a"></i>Built — waiting on an input</span>
@@ -89,9 +89,9 @@ h2{font-size:21px;font-weight:500;margin:0 0 14px}
 {
 const G='BUILT',N=['b','NEW'],A=t=>['a',t],X=['x','REMOVED'];
 const S1=[
- ['CSV lead upload','Jay uploads any lead CSV, with an optional label. Rows are checked, duplicates are skipped, and new leads join the pool.',N],
- ['Manual assignment','Jay assigns one SDR at a time: the SDR, the number of leads, and the date. The oldest leads go first. There is no split and no auto-assign.',N],
- ['Return to pool (undo)','Jay sends part or all of an assignment back to the pool, with a reason.',N],
+ ['CSV lead upload','The admin uploads any lead CSV, with an optional label. Rows are checked, duplicates are skipped, and new leads join the pool.',N],
+ ['Manual assignment','The admin assigns one SDR at a time: the SDR, the number of leads, and the date. The oldest leads go first. There is no split and no auto-assign.',N],
+ ['Return to pool (undo)','The admin sends part or all of an assignment back to the pool, with a reason.',N],
  ['SDR roster','Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks are loaded. An SDR can be added or paused later.',G],
  ['Holidays','Company holidays are skipped, like weekends. The table is ready but empty.',A('WAITING ON HOLIDAY LIST')],
  ['Usage logging','Removed. What each SDR consumes is worked out from the leads assigned to them each day. Nobody enters how many leads they used.',X]
@@ -100,12 +100,12 @@ const S2=[
  ['1. Settings','US Eastern time. Working days are Monday to Friday, minus holidays. The rate looks back 15 working days. Target stock is 10 days. Under 7 days is Low and under 3 is Critical. A phone number is required.',G],
  ['2. Read columns','Column names are matched loosely ("First Name", "first_name", "FirstName"). Each row is mapped to name, email, phone, company, title, LinkedIn and country, and the original row is kept.',G],
  ['3. Validate','Rejects a row with no phone number of at least 7 digits, or with no email, phone or LinkedIn. If a cell holds several numbers, the first is used.',G],
- ['4–5. Dedupe','Each lead is matched on its email, else its phone, else its LinkedIn, within the file and against every lead ever uploaded. Jay sees total, new, duplicate and invalid counts.',G],
+ ['4–5. Dedupe','Each lead is matched on its email, else its phone, else its LinkedIn, within the file and against every lead ever uploaded. The admin sees total, new, duplicate and invalid counts.',G],
  ['6. Lead pool','The upload is saved with its counts. New leads wait as Available, queued by upload time.',G],
- ['7. Assign check','The SDR must be active and the number above 0. The pool must hold enough leads. If it doesn\'t, the request is refused, unless Jay allows a partial assignment.',G],
+ ['7. Assign check','The SDR must be active and the number above 0. The pool must hold enough leads. If it doesn\'t, the request is refused, unless the admin allows a partial assignment.',G],
  ['8. Assign','The N oldest Available leads become Assigned and are linked to the SDR. An assignment record saves the date, count and who did it. A count-only option covers leads handed over outside the system.',G],
  ['9. Count as consumed','Every assigned lead counts as consumed by that SDR on its assignment date. Nobody enters usage.',G],
- ['10–11. Undo checks','A reason is required. The assignment must still have leads on it, and the count must be between 1 and what\'s left. Jay confirms the SDR hasn\'t called those leads.',G],
+ ['10–11. Undo checks','A reason is required. The assignment must still have leads on it, and the count must be between 1 and what\'s left. The admin confirms the SDR hasn\'t called those leads.',G],
  ['12. Undo return','The leads go back to Available in their original queue place, last-assigned first. The assignment is kept and marked Partially returned or Reverted. The return is recorded, and the returned leads stop counting as consumed.',G],
  ['13. SDR daily rate','Net leads assigned over the last 15 completed working days, divided by the working days since the SDR\'s first assignment. A day with no assignment counts as 0, so a multi-day batch is spread across its days.',G],
  ['14. Team rate','The sum of the active SDRs\' daily rates. The weekly need is the team rate × 5.',G],
@@ -118,7 +118,7 @@ const S2=[
  ['21. Tests','A local Postgres run covers import, dedupe, re-upload, assignment, a short pool, rate maths, partial and full undo, and every view. All pass.',G],
  ['22. Deploy','Run the 4 migration files and the seed file on the Supabase project.',A('WAITING ON PROJECT')],
  ['23. Hosting','A Netlify site for the web app, with the Supabase URL and public key in its settings.',A('WAITING ON NETLIFY ACCOUNT')],
- ['24. Login accounts','Create Jay\'s login, plus one for anyone else who needs access.',N]
+ ['24. Login accounts','Create a login for each person who needs access.',N]
 ];
 const S3=[
  ['Login','Email login. Without it, nothing is visible.'],
@@ -132,7 +132,7 @@ const S3=[
 ];
 const S4=[
  'Leads come in only by CSV upload. No data providers or CRM are connected.',
- 'Assignment is manual only. Jay assigns each SDR separately.',
+ 'Assignment is manual only. Each SDR is assigned separately.',
  'Consumption = leads assigned. Nobody logs usage. Returned leads stop counting.',
  'Daily rate = net leads assigned per working day over the last 15 working days.',
  'Target stock is 10 days. Under 7 days is Low, and under 3 days is Critical.',

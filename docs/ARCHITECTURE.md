@@ -5,7 +5,7 @@ An internal intelligence system for tracking the calling leads DRG assigns to it
 assigned to whom, how fast each SDR uses their leads, and how many days of leads are left.
 
 **Phase 1 (this repo now):** backend database + API. **Phase 2:** web frontend.
-Assignment is **manual only**: Jay assigns each SDR separately. The visual process flow is in `docs/architecture.html`, with a PNG copy beside it.
+Assignment is **manual only**: each SDR is assigned separately. The visual process flow is in `docs/architecture.html`, with a PNG copy beside it.
 
 ## Stack
 
@@ -54,7 +54,7 @@ erDiagram
 |---|---|
 | `import_lead_batch(p_file_name, p_rows, p_source, p_list_name, p_notes)` | Takes the CSV rows as JSON. Matches headers loosely, so "First Name", "first_name" and "FirstName" all work, and the common variants of the email, phone and LinkedIn column names are recognised. If a cell holds several phone numbers, the first one is used. Dedupes within the file and against everything already uploaded, using email, then phone, then LinkedIn. Rejects rows with no phone. Returns `{total, inserted, duplicates, invalid, pool_available_now}`. |
 | `assign_leads(p_sdr_id, p_count, p_assigned_on, p_from_pool, p_batch_id, p_allow_partial, p_notes)` | Assigns N leads to one SDR. By default it pulls the oldest available leads from the pool (first in, first out). If the pool is short it fails, unless `p_allow_partial` is set. With `p_from_pool = false` it records a count only. |
-| `return_assignment(p_assignment_id, p_reason, p_count)` | Undo. Returns some or all of an assignment to the pool. A reason is required. The count can't be more than what's still on the assignment. Jay confirms the SDR hasn't called the returned leads. For pool assignments, the leads go back to Available in their original queue place, last-assigned first. The assignment is kept with a new status, and the return is recorded in `assignment_returns` and the activity log. |
+| `return_assignment(p_assignment_id, p_reason, p_count)` | Undo. Returns some or all of an assignment to the pool. A reason is required. The count can't be more than what's still on the assignment. The admin confirms the SDR hasn't called the returned leads. For pool assignments, the leads go back to Available in their original queue place, last-assigned first. The assignment is kept with a new status, and the return is recorded in `assignment_returns` and the activity log. |
 | `runway_forecast(p_days)` | Projects stock day by day for the next N working days. |
 
 ## Analytics (views)
