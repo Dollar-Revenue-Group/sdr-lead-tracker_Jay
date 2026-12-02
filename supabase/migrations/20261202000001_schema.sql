@@ -1,7 +1,8 @@
 -- =====================================================================
 -- SDR Lead Tracker — 001 core schema
 -- Tracks: SDRs, uploaded lead batches (CSVs), the lead pool,
--- daily assignments to SDRs, and daily lead consumption (usage).
+-- and manual daily assignments to SDRs. Consumption is measured from
+-- what is assigned each day: there is no separate usage logging.
 -- =====================================================================
 
 create extension if not exists pgcrypto;
@@ -18,7 +19,7 @@ create table if not exists settings (
 
 insert into settings (key, value, description) values
   ('timezone',             '"America/New_York"', 'Timezone used to decide what "today" is (US Eastern)'),
-  ('usage_lookback_days',  '15',             'Working days of usage history used to compute the average daily burn rate'),
+  ('lookback_days',        '15',             'Working days of assignment history used to compute each SDR''s daily consumption rate'),
   ('target_days',          '10',             'Target stock: enough leads for this many working days of use'),
   ('low_days',             '7',              'Runway (working days) below which stock is flagged LOW'),
   ('critical_days',        '3',              'Runway (working days) below which stock is flagged CRITICAL'),
@@ -135,31 +136,13 @@ create index if not exists leads_assignment_idx on leads (assignment_id);
 create index if not exists leads_sdr_idx        on leads (assigned_sdr_id);
 
 -- ---------------------------------------------------------------------
--- Usage logs — how many leads each SDR consumed per day (one row per SDR per day)
--- ---------------------------------------------------------------------
-create table if not exists usage_logs (
-  id              uuid primary key default gen_random_uuid(),
-  sdr_id          uuid not null references sdrs(id) on delete restrict,
-  usage_date      date not null,
-  leads_used      integer not null default 0 check (leads_used >= 0),
-  dials           integer check (dials >= 0),
-  connects        integer check (connects >= 0),
-  meetings_booked integer check (meetings_booked >= 0),
-  notes           text,
-  logged_by       text not null default 'jay',
-  updated_at      timestamptz not null default now(),
-  unique (sdr_id, usage_date)
-);
-create index if not exists usage_logs_date_idx on usage_logs (usage_date);
-
--- ---------------------------------------------------------------------
 -- Activity log — audit trail of every write
 -- ---------------------------------------------------------------------
 create table if not exists activity_log (
   id          bigint generated always as identity primary key,
   occurred_at timestamptz not null default now(),
   actor       text not null,           -- who did it, e.g. 'jay'
-  action      text not null,           -- 'import_batch', 'assign', 'log_usage', ...
+  action      text not null,           -- 'import_batch', 'assign', 'return_assignment', ...
   entity      text,
   entity_id   uuid,
   details     jsonb not null default '{}'::jsonb

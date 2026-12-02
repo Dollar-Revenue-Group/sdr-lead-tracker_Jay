@@ -7,202 +7,146 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* VOICE: internal architecture board, same format as the CEOCI Signal Agent sheet
-   IDEA: a process map: data travels lane by lane from the CSV to the dashboard
-   PICTURE: four lanes of step cards joined by arrows, an undo flow, a stock gauge
-   COLOUR and TYPE: grey ground, white sections, green built / amber waiting / blue dashed to build; Inter
-   LAYOUT: title, legend, flow lanes, undo process, stock metrics, inputs + rules */
+/* VOICE: internal architecture board, same format as the TechJays Central Lead Routing sheet
+   IDEA: a build board: inputs, the engine step by step, the front end, the rules
+   PICTURE: the card grid, coloured by status
+   COLOUR and TYPE: grey ground, white sections, green built / amber waiting / blue dashed new; Inter
+   LAYOUT: title, legend, 1 inputs, 2 engine (numbered), 3 front end + 4 rules side by side */
 :root{color-scheme:light dark;
   --bg:light-dark(#f3f4f6,#111418);--sec:light-dark(#fff,#191d23);--line:light-dark(#e5e7eb,#2a3038);
   --ink:light-dark(#111827,#eef0f3);--mute:light-dark(#4b5563,#a9b0bb);
   --gF:light-dark(#e9f6ec,#14261a);--gB:light-dark(#4caf63,#3f8f52);--gP:#2e9445;
-  --aF:light-dark(#fff4e4,#2b2012);--aB:light-dark(#f4a63a,#b97a26);--aP:#e07f00;
+  --aF:light-dark(#fff4e4,#2b2012);--aB:light-dark(#f4a63a,#b97a26);--aP:#e88a00;
   --bF:light-dark(#edf3ff,#141e30);--bB:light-dark(#4f86e8,#4f7fd4);--bP:#2f6fe0;
-  --rF:light-dark(#f7f8fa,#14181d);--red:#d9433b}
+  --xF:light-dark(#f1f2f4,#1d2127);--xB:light-dark(#b8bec7,#4a515b);--xP:#6b7280;
+  --rF:light-dark(#f7f8fa,#14181d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 .wrap{max-width:1480px;margin:0 auto;padding:clamp(20px,3vw,44px) max(3vw,14px)}
 h1{font-size:clamp(26px,3.2vw,40px);line-height:1.1;margin:0 0 10px;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
-.sub{color:var(--mute);margin:0 0 18px;max-width:1180px}
+.sub{color:var(--mute);margin:0 0 18px;max-width:1260px;font-size:16px}
 .legend{display:flex;flex-wrap:wrap;gap:8px 26px;margin:0 0 26px;color:var(--mute)}
 .legend span{display:inline-flex;align-items:center;gap:8px}
 .sw{width:16px;height:16px;border-radius:4px;border:1.5px solid}
-.sw.g{background:var(--gF);border-color:var(--gB)}.sw.a{background:var(--aF);border-color:var(--aB)}.sw.b{background:var(--bF);border-color:var(--bB);border-style:dashed}
+.sw.g{background:var(--gF);border-color:var(--gB)}.sw.a{background:var(--aF);border-color:var(--aB)}.sw.b{background:var(--bF);border-color:var(--bB);border-style:dashed}.sw.x{background:var(--xF);border-color:var(--xB)}
 section{background:var(--sec);border:1px solid var(--line);border-radius:16px;padding:18px 20px 22px;margin-bottom:24px}
-h2{font-size:21px;font-weight:500;margin:0 0 4px}
-.lead{color:var(--mute);margin:0 0 16px;font-size:14px}
-.lane{border:1px solid var(--line);border-radius:12px;padding:12px 14px 14px;background:var(--rF)}
-.lane h4{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--mute)}
-.lane h4 b{color:var(--ink);font-weight:600}
-.row{display:flex;align-items:stretch;gap:0}
-.arr{flex:0 0 26px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:18px}
-.handoff{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mute);font-size:13px;padding:8px 0}
-.handoff i{font-style:normal;font-size:18px}
-.handoff span{background:var(--sec);border:1px solid var(--line);border-radius:20px;padding:2px 12px}
-.card{flex:1 1 0;border:1.5px solid var(--gB);background:var(--gF);border-radius:10px;padding:11px 13px 12px;display:flex;flex-direction:column;gap:6px}
-.card h3{margin:0;font-size:14.5px;font-weight:600}
-.card p{margin:0;font-size:13.2px;line-height:1.45;opacity:.9}
-.io{font-size:12.5px;color:var(--mute);border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
-.io b{color:var(--ink);font-weight:600}
-.pills{margin-top:auto;display:flex;flex-wrap:wrap;gap:5px}
-.pill{font-size:10.5px;font-weight:700;color:#fff;background:var(--gP);border-radius:4px;padding:2px 7px;letter-spacing:.02em}
-.pill.b{background:var(--bP)}.pill.a{background:var(--aP)}.pill.r{background:var(--red)}
-.card.a{border-color:var(--aB);background:var(--aF)}
-.card.b{border:1.5px dashed var(--bB);background:var(--bF)}
-.card.x{border-color:var(--red);background:light-dark(#fdeeee,#2a1515)}
-.checks{margin:0;padding-left:18px;font-size:13px}
-.checks li{margin:2px 0}
-.gauge{margin:6px 0 4px}
-.bar{display:flex;height:34px;border-radius:8px;overflow:hidden;font-size:12.5px;font-weight:600;color:#fff}
-.bar div{display:flex;align-items:center;justify-content:center;white-space:nowrap}
-.ticks{position:relative;height:22px;font-size:12px;color:var(--mute)}
-.ticks span{position:absolute;transform:translateX(-50%);top:4px}
-.mgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}
-.ex{margin-top:14px;background:var(--rF);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13.5px}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px}
+h2{font-size:21px;font-weight:500;margin:0 0 14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(var(--c,6),minmax(0,1fr))}
+.card{border:1.5px solid var(--gB);background:var(--gF);border-radius:10px;padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px}
+.card h3{margin:0;font-size:15px;font-weight:600}
+.card p{margin:0;font-size:13.6px;line-height:1.45;opacity:.9}
+.pill{align-self:flex-start;margin-top:auto;font-size:11px;font-weight:700;color:#fff;background:var(--gP);border-radius:4px;padding:2px 7px;letter-spacing:.02em}
+.card.a{border-color:var(--aB);background:var(--aF)}.card.a .pill{background:var(--aP)}
+.card.b{border:1.5px dashed var(--bB);background:var(--bF)}.card.b .pill{background:var(--bP)}
+.card.x{border-color:var(--xB);background:var(--xF)}.card.x .pill{background:var(--xP)}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px}
 .two section{margin-bottom:0}
-.stack3{display:grid;gap:12px}
 .rules{background:var(--rF);border:1px solid var(--line);border-radius:10px;padding:12px 18px 12px 34px;margin:0}
-.rules li{margin:4px 0}
-.foot{color:var(--mute);font-size:13px;margin-top:22px}
-@media(max-width:1100px){.mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}}
-@media(max-width:860px){.row{flex-direction:column}.arr{flex-basis:24px}.arr::before{content:"↓"}.arr span{display:none}.mgrid{grid-template-columns:1fr}}
+.rules li{margin:5px 0}
+.foot{color:var(--mute);font-size:13.5px;margin-top:22px}
+@media(max-width:1200px){.grid{--c:4!important}.two{grid-template-columns:1fr}}
+@media(max-width:900px){.grid{--c:3!important}}
+@media(max-width:640px){.grid{--c:1!important}}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>SDR Lead Tracker — Architecture (v2, 2 Dec)</h1>
-<p class="sub">How a lead travels through the system, from the CSV Jay uploads to the numbers on the dashboard. It's built for DRG's SDR team: Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks. The engine is a Supabase (Postgres) database in the repo <i>Dollar-Revenue-Group/sdr-lead-tracker_Jay</i>. It's tested, but not yet deployed. The front end will be a private web app with a login. Leads come in only by CSV. Assignment is manual only. No data providers or CRM are connected.</p>
+<h1>SDR Lead Tracker — Architecture (v3, 2 Dec)</h1>
+<p class="sub">Updated after the 2 Dec review. The engine is a Supabase (Postgres) database in the repo <i>Dollar-Revenue-Group/sdr-lead-tracker_Jay</i>. It's tested, but not yet deployed. The front end will be a web app with a login. Leads come in only by CSV, and Jay assigns them by hand, one SDR at a time. Consumption is measured from the leads assigned to each SDR each day, so there is no usage logging. No data providers or CRM are connected.</p>
 <div class="legend">
-  <span><i class="sw g"></i>Built (tested)</span>
-  <span><i class="sw a"></i>Waiting on an input</span>
+  <span><i class="sw g"></i>Built (tested, not deployed)</span>
+  <span><i class="sw a"></i>Built — waiting on an input</span>
   <span><i class="sw b"></i>To build</span>
+  <span><i class="sw x"></i>Removed</span>
 </div>
 
 <section>
-<h2>1 · Data journey: from source to output</h2>
-<p class="lead">Four lanes, top to bottom. Each step says what goes in, what happens, and what comes out. Text in bold shows where the data is stored.</p>
-<div id="flow"></div>
+<h2>1 · What feeds the tracker</h2>
+<div class="grid" id="s1"></div>
 </section>
 
 <section>
-<h2>2 · Undo: returning an assignment to the lead pool</h2>
-<p class="lead">Used when Jay gave too many leads, picked the wrong SDR, or an SDR is out. Jay can return part of an assignment or all of it. Nothing is ever deleted.</p>
-<div class="row" id="undo"></div>
-</section>
-
-<section>
-<h2>3 · Stock metrics</h2>
-<p class="lead">All figures are counted in working days: Monday to Friday, US Eastern time, minus company holidays.</p>
-<div class="gauge">
-  <div class="bar">
-    <div style="flex:3;background:var(--red)">Critical</div>
-    <div style="flex:4;background:#e8930c">Low</div>
-    <div style="flex:3;background:#3ba354">Healthy</div>
-    <div style="flex:2;background:#23773a">At target</div>
-  </div>
-  <div class="ticks"><span style="left:0;transform:none">0 days</span><span style="left:25%">3</span><span style="left:58.33%">7</span><span style="left:83.33%">10 = target</span><span style="right:0;left:auto;transform:none">12+</span></div>
-</div>
-<div class="mgrid" id="metrics"></div>
-<div class="ex"><b>Worked example from the test run:</b> the team uses 180 leads a day, and stock is 610 (500 in the pool plus 110 in hand). That's 610 ÷ 180 = 3.4 days, so status is <b>Low</b>. The target is 180 × 10 = 1,800 leads, so Jay needs to add <b>1,190</b> leads.</div>
+<h2>2 · The engine, step by step</h2>
+<div class="grid" id="s2"></div>
 </section>
 
 <div class="two">
 <section>
-<h2>4 · Waiting on Jay</h2>
-<div class="stack3" id="wait"></div>
+<h2>3 · Front end (web app)</h2>
+<div class="grid" id="s3" style="--c:4"></div>
 </section>
 <section>
-<h2>5 · Rules agreed</h2>
-<ul class="rules" id="rules"></ul>
+<h2>4 · Rules agreed (2 Dec)</h2>
+<ul class="rules" id="s4"></ul>
 </section>
 </div>
 
-<p class="foot">Order of work: Jay reviews v2 → deploy to Supabase → build the screens → test with real CSVs and a week of real assignments → go live.</p>
+<p class="foot">Test-run example: in the last 3 working days Regina and Alexander were assigned 60 a day, and Duane and Jimmy 40 a day (Jimmy as one 80-lead batch plus 40). That's a team rate of 200 a day. With 500 leads in the pool, runway is 2.5 days, which is <b>Critical</b>. The 10-day target is 2,000 leads, so 1,500 need to be added.</p>
 </div>
 
 <script>
 {
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const P={B:['','BUILT'],S:['b','SCREEN TO BUILD'],T:['b','TO BUILD']};
-const card=c=>{
-  const pills=(c.p||[]).map(k=>`<span class="pill ${P[k][0]}">${P[k][1]}</span>`).join('');
-  const io=c.io?`<div class="io">${c.io}</div>`:'';
-  return `<div class="card ${c.cls||''}"><h3>${esc(c.h)}</h3><p>${esc(c.t)}</p>${io}<div class="pills">${pills}</div></div>`;
-};
-const join=cards=>cards.map(card).join('<div class="arr"><span>→</span></div>');
-
-const LANES=[
- {name:'A · Ingest',sub:'CSV file → lead pool',cards:[
-  {h:'1. Upload',t:'Jay drops a lead CSV on the Upload screen and can add a label such as "Fintech list – Dec". The browser reads the file into rows.',io:'In: CSV file → Out: rows (JSON)',p:['S']},
-  {h:'2. Map columns',t:'Column names are matched loosely, so "First Name", "first_name" and "FirstName" all work. Each row is mapped to name, email, phone, company, title, LinkedIn and country. The original row is kept as it was.',io:'In: rows → Out: mapped rows',p:['B']},
-  {h:'3. Validate',t:'Rejects a row with no phone number of at least 7 digits, or with no email, phone or LinkedIn. If a cell holds several numbers, the first is used.',io:'In: mapped rows → Out: valid rows + invalid count',p:['B']},
-  {h:'4. Dedupe',t:'Each lead is matched on its email, else its phone, else its LinkedIn. Duplicates are checked within the file and against every lead ever uploaded.',io:'In: valid rows → Out: new leads + duplicate count',p:['B']},
-  {h:'5. Lead pool',t:'The upload is saved with its counts. New leads wait as Available, queued by upload time. Jay sees the result: total, new, duplicates and invalid.',io:'Stored: <b>lead_batches</b>, <b>leads</b> (Available)',p:['B']}
- ],handoff:'Available leads, oldest first'},
- {name:'B · Assign',sub:'manual only: Jay assigns one SDR at a time',cards:[
-  {h:'6. Jay decides',t:'The Assign screen shows the pool size, plus each SDR\'s leads in hand and days in hand. Jay picks one SDR and a number. He can limit it to one upload. Nothing is split or assigned automatically.',io:'In: Jay\'s choice → Out: assign request',p:['S']},
-  {h:'7. Check',t:'The SDR must be active and the number above 0. The pool must hold enough leads. If it doesn\'t, the request is refused, unless Jay allows a partial assignment.',io:'In: request → Out: approved or refused with a reason',p:['B']},
-  {h:'8. Assign',t:'The N oldest Available leads become Assigned and are linked to the SDR. An assignment record saves the date, count and who did it. A count-only option covers leads handed over outside the system.',io:'Stored: <b>assignments</b>, <b>leads</b> (Assigned)',p:['B']},
-  {h:'9. SDR in hand',t:'Each SDR\'s working stock: everything assigned, minus anything returned, minus what they\'ve logged as used.',io:'Out: in hand per SDR',p:['B']}
- ],handoff:'SDRs call their leads'},
- {name:'C · Consume',sub:'daily usage → burn rate',cards:[
-  {h:'10. Log usage',t:'At the end of each day, Jay enters how many leads each SDR used, plus optional dials, connects and meetings. There\'s one entry per SDR per day, and entering it again overwrites it.',io:'Stored: <b>usage_logs</b>',p:['B','S']},
-  {h:'11. Burn rate',t:'For each SDR: the average leads used per logged day, over the last 15 working days. An SDR with no usage logged yet has no rate. The team burn rate is the sum of all the SDRs\' rates.',io:'In: usage_logs → Out: burn per SDR and for the team',p:['B']},
-  {h:'12. Stock',t:'Total stock is the leads in the pool plus the leads every SDR still has in hand.',io:'In: leads, assignments, usage → Out: total stock',p:['B']}
- ],handoff:'Stock + burn rate'},
- {name:'D · Measure & output',sub:'metrics → what Jay sees',cards:[
-  {h:'13. Runway & status',t:'Stock divided by the team burn rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, and 7 or more is Healthy.',io:'Out: runway days, run-out date, status',p:['B']},
-  {h:'14. Target & gap',t:'Target stock is the team burn rate × 10 working days. Leads to add is the target minus current stock. The weekly need is the burn rate × 5.',io:'Out: target stock, leads to add, weekly need',p:['B']},
-  {h:'15. Forecast',t:'Day by day for the next 10 working days: opening stock, use, closing stock, % covered, and leads still to source.',io:'Out: 10-day forecast',p:['B']},
-  {h:'16. Outputs',t:'Dashboard: stock status, runway, leads to add and the forecast chart. Also per-SDR stats, daily and weekly history, upload results, the activity log, and CSV export.',io:'Shown on: <b>web app</b> (from the analytics views)',p:['B','S']}
- ]}
+const G='BUILT',N=['b','NEW'],A=t=>['a',t],X=['x','REMOVED'];
+const S1=[
+ ['CSV lead upload','Jay uploads any lead CSV, with an optional label. Rows are checked, duplicates are skipped, and new leads join the pool.',N],
+ ['Manual assignment','Jay assigns one SDR at a time: the SDR, the number of leads, and the date. The oldest leads go first. There is no split and no auto-assign.',N],
+ ['Return to pool (undo)','Jay sends part or all of an assignment back to the pool, with a reason.',N],
+ ['SDR roster','Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks are loaded. An SDR can be added or paused later.',G],
+ ['Holidays','Company holidays are skipped, like weekends. The table is ready but empty.',A('WAITING ON HOLIDAY LIST')],
+ ['Usage logging','Removed. What each SDR consumes is worked out from the leads assigned to them each day. Nobody enters how many leads they used.',X]
 ];
-document.getElementById('flow').innerHTML=LANES.map(l=>
-  `<div class="lane"><h4><b>${esc(l.name)}</b> · ${esc(l.sub)}</h4><div class="row">${join(l.cards)}</div></div>`+
-  (l.handoff?`<div class="handoff"><i>↓</i><span>${esc(l.handoff)}</span><i>↓</i></div>`:'')).join('');
-
-const UNDO=[
- {h:'U1. Pick',t:'Jay opens the assignment from today\'s list or from history. He sees the SDR, the date, the count, anything already returned, and the SDR\'s leads in hand.',p:['S']},
- {h:'U2. Enter',t:'How many leads to return (leave it blank to return everything still on the assignment) and a reason, which is required.',p:['S']},
- {h:'U3. Checks',t:'Every check must pass. If any one fails, the return is refused with a message, and nothing changes:',
-  extra:'<ul class="checks"><li>A reason is given</li><li>The assignment still has leads on it</li><li>The count is between 1 and what\'s left on it</li><li>The count is no more than the SDR\'s unused leads, because used leads can\'t come back</li></ul>',p:['B']},
- {h:'U4. Return',t:'For a pool assignment, that many of its leads go back to Available and are unlinked from the SDR. The last leads in the SDR\'s list go back first. Each lead keeps its original place in the queue. For a count-only assignment, only the numbers change.',p:['B']},
- {h:'U5. Record',t:'The assignment is kept, never deleted. Its returned count goes up, and its status becomes Partially returned or Reverted. A return record saves the count, the reason, who did it and when, and it can\'t be edited. The activity log gets an entry.',io:'Stored: <b>assignments</b>, <b>assignment_returns</b>, <b>activity_log</b>',p:['B']},
- {h:'U6. Recalculate',t:'From that moment, the SDR\'s in hand, the pool, runway, the leads to add and the forecast all use the assignment\'s net count.',p:['B']}
+const S2=[
+ ['1. Settings','US Eastern time. Working days are Monday to Friday, minus holidays. The rate looks back 15 working days. Target stock is 10 days. Under 7 days is Low and under 3 is Critical. A phone number is required.',G],
+ ['2. Read columns','Column names are matched loosely ("First Name", "first_name", "FirstName"). Each row is mapped to name, email, phone, company, title, LinkedIn and country, and the original row is kept.',G],
+ ['3. Validate','Rejects a row with no phone number of at least 7 digits, or with no email, phone or LinkedIn. If a cell holds several numbers, the first is used.',G],
+ ['4–5. Dedupe','Each lead is matched on its email, else its phone, else its LinkedIn, within the file and against every lead ever uploaded. Jay sees total, new, duplicate and invalid counts.',G],
+ ['6. Lead pool','The upload is saved with its counts. New leads wait as Available, queued by upload time.',G],
+ ['7. Assign check','The SDR must be active and the number above 0. The pool must hold enough leads. If it doesn\'t, the request is refused, unless Jay allows a partial assignment.',G],
+ ['8. Assign','The N oldest Available leads become Assigned and are linked to the SDR. An assignment record saves the date, count and who did it. A count-only option covers leads handed over outside the system.',G],
+ ['9. Count as consumed','Every assigned lead counts as consumed by that SDR on its assignment date. Nobody enters usage.',G],
+ ['10–11. Undo checks','A reason is required. The assignment must still have leads on it, and the count must be between 1 and what\'s left. Jay confirms the SDR hasn\'t called those leads.',G],
+ ['12. Undo return','The leads go back to Available in their original queue place, last-assigned first. The assignment is kept and marked Partially returned or Reverted. The return is recorded, and the returned leads stop counting as consumed.',G],
+ ['13. SDR daily rate','Net leads assigned over the last 15 completed working days, divided by the working days since the SDR\'s first assignment. A day with no assignment counts as 0, so a multi-day batch is spread across its days.',G],
+ ['14. Team rate','The sum of the active SDRs\' daily rates. The weekly need is the team rate × 5.',G],
+ ['15. Runway & status','Pool ÷ team rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, 7 or more is Healthy, and 10 or more is At target.',G],
+ ['16. Target & gap','Target stock is the team rate × 10 days. Leads to add is the target minus the pool, never below 0.',G],
+ ['17. Forecast','Day by day for the next 10 working days: opening pool, use, closing pool, % covered, and leads still to source. Today only counts what\'s still left to assign.',G],
+ ['18. History','Day by day and week by week, per SDR and for the team: assigned, returned and days assigned. Also each SDR\'s share of all leads, and results per upload.',G],
+ ['19. Activity log','Every upload, assignment and return, with who did it and when. Entries can\'t be edited or deleted.',G],
+ ['20. Security','Row-level security is on for every table. Only signed-in users can read or write.',G],
+ ['21. Tests','A local Postgres run covers import, dedupe, re-upload, assignment, a short pool, rate maths, partial and full undo, and every view. All pass.',G],
+ ['22. Deploy','Run the 4 migration files and the seed file on the Supabase project.',A('WAITING ON PROJECT')],
+ ['23. Hosting','A Netlify site for the web app, with the Supabase URL and public key in its settings.',A('WAITING ON NETLIFY ACCOUNT')],
+ ['24. Login accounts','Create Jay\'s login, plus one for anyone else who needs access.',N]
 ];
-document.getElementById('undo').innerHTML=UNDO.map(c=>{
-  const html=card(c);return c.extra?html.replace('</p>','</p>'+c.extra):html}).join('<div class="arr"><span>→</span></div>');
-
-const M=[
- {h:'Burn rate',t:'The average leads used per logged day, over the last 15 working days. It\'s worked out per SDR, and the team rate is the sum. There is no default per-SDR target.'},
- {h:'Runway',t:'(Pool + in hand) ÷ team burn rate = working days of leads left. The run-out date is that many working days from today.'},
- {h:'Target stock: 10 days',t:'Jay aims to hold 10 working days of leads. Target = team burn rate × 10. Leads to add = target − current stock, never below 0.'},
- {h:'Status',t:'Critical: under 3 days. Low: under 7 days. Healthy: 7 days or more. At target: 10 days or more.'}
+const S3=[
+ ['Login','Email login. Without it, nothing is visible.'],
+ ['Dashboard','Pool, team rate, runway, status, leads to add, and the 10-day forecast chart.'],
+ ['Upload','Drop a CSV, preview it, then see new, duplicate and invalid counts.'],
+ ['Assign','Pick an SDR, a number and a date, with the live pool count.'],
+ ['Returns','Return part or all of an assignment, with a reason.'],
+ ['SDR view','Each SDR\'s daily rate, assigned history, and share of leads.'],
+ ['History','Daily and weekly tables, uploads, the activity log, and CSV export.'],
+ ['Settings','Holidays, thresholds, and the SDR roster.']
 ];
-document.getElementById('metrics').innerHTML=M.map(m=>card({...m,p:['B']})).join('');
-
-const W=[
- {h:'Supabase project',t:'Which project should the 4 migration files and the seed run on: an existing one, or a new one just for the tracker?'},
- {h:'Netlify account',t:'Where the web app should be hosted.'},
- {h:'Holiday list',t:'The US holidays DRG observes, so runway, burn rate and the forecast skip them. The table is ready but empty.'}
-];
-document.getElementById('wait').innerHTML=W.map(w=>card({...w,cls:'a',p:[]})).join('');
-
-const R=[
+const S4=[
  'Leads come in only by CSV upload. No data providers or CRM are connected.',
- 'Assignment is manual only. Jay assigns each SDR separately, and there is no daily split or auto-assign.',
- 'Rows without a phone number are rejected. Duplicates are matched on email, then phone, then LinkedIn, against everything ever uploaded.',
- 'The oldest leads are assigned first.',
- '"Today" is set by US Eastern time. Working days are Monday to Friday, minus company holidays.',
- 'Burn rate is the average over the last 15 working days.',
+ 'Assignment is manual only. Jay assigns each SDR separately.',
+ 'Consumption = leads assigned. Nobody logs usage. Returned leads stop counting.',
+ 'Daily rate = net leads assigned per working day over the last 15 working days.',
  'Target stock is 10 days. Under 7 days is Low, and under 3 days is Critical.',
- 'Undo returns some or all of an assignment, needs a reason, and can\'t take back leads the SDR has already used. Nothing is deleted.',
- 'Usage is entered by hand, one entry per SDR per day. Entering a day again overwrites it.',
- 'Every action is logged with who did it and when.'
+ 'Rows without a phone number are rejected. Duplicates are matched on email, then phone, then LinkedIn.',
+ 'The oldest leads are assigned first.',
+ 'An undo needs a reason. Nothing is ever deleted.',
+ '"Today" is set by US Eastern time. Working days are Monday to Friday, minus holidays.'
 ];
-document.getElementById('rules').innerHTML=R.map(r=>`<li>${esc(r)}</li>`).join('');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};
+document.getElementById('s1').innerHTML=S1.map(card).join('');
+document.getElementById('s2').innerHTML=S2.map(card).join('');
+document.getElementById('s3').innerHTML=S3.map(([h,p])=>card([h,p,N])).join('');
+document.getElementById('s4').innerHTML=S4.map(r=>`<li>${esc(r)}</li>`).join('');
 }
 </script>
 </body>

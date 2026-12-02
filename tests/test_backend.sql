@@ -18,7 +18,7 @@ do $$ begin
   assert (select count(*) from leads where status='available') = 550, 'pool should be 550';
 end $$;
 
--- 3) Manual assignment, one SDR at a time, over 3 working days
+-- 3) Manual assignment, one SDR at a time, over the 3 previous working days
 --    (Regina/Alexander 60, Duane/Jimmy 40), recorded as count-only
 do $$
 declare d date; r uuid; a uuid; du uuid; j uuid;
@@ -31,21 +31,20 @@ begin
     perform assign_leads(r,  60, d, false);
     perform assign_leads(a,  60, d, false);
     perform assign_leads(du, 40, d, false);
-    perform assign_leads(j,  40, d, false);
+    -- Jimmy gets 80 every other day (a 2-day batch) -> rate should still be 40/day-ish
   end loop;
-  -- plus one real pool assignment today for Regina
+  perform assign_leads(j, 80, (select min(day) from last_working_days(app_today() - 1, 3)), false);
+  perform assign_leads(j, 40, (select max(day) from last_working_days(app_today() - 1, 3)), false);
+  -- plus one real pool assignment today for Regina (today is not in the rate window)
   perform assign_leads(r, 50);
-  -- usage: everyone used ~ their batch except Jimmy, who used 25/day
-  for d in select day from last_working_days(app_today() - 1, 3) loop
-    perform log_usage(r,  55, d, 80, 12, 2);
-    perform log_usage(a,  60, d, 90, 15, 1);
-    perform log_usage(du, 40, d, 50, 6, 0);
-    perform log_usage(j,  25, d, 30, 3, 0);
-  end loop;
 end $$;
 
 do $$ begin
-  assert not exists (select 1 from pg_proc where proname = 'assign_daily_split'), 'daily split must not exist';
+  assert not exists (select 1 from pg_proc where proname in ('log_usage','assign_daily_split','sdr_in_hand')), 'removed functions must not exist';
+  assert to_regclass('usage_logs') is null, 'usage_logs must not exist';
+  assert (select daily_rate from v_sdr_stats where full_name='Regina Hirsch') = 60, 'Regina rate 60';
+  assert (select daily_rate from v_sdr_stats where full_name='Jimmy Oaks') = 40, 'Jimmy rate 40 (batch spread over days)';
+  assert (select team_daily_rate from v_team_runway) = 200, 'team rate 200';
 end $$;
 
 do $$ begin
@@ -59,13 +58,6 @@ do $$ begin
   raise exception 'should not reach here';
 exception when others then
   assert sqlerrm like 'Only % leads available%', 'unexpected error: ' || sqlerrm;
-end $$;
-
--- 5) Usage upsert overwrites the same day
-select log_usage((select id from sdrs where full_name='Jimmy Oaks'), 25,
-                 (select max(day) from last_working_days(app_today()-1,1)), 30, 4, 1, 'corrected');
-do $$ begin
-  assert (select count(*) from usage_logs where notes='corrected') = 1, 'upsert failed';
 end $$;
 
 -- 6) Undo (return to pool)
@@ -85,15 +77,6 @@ exception when others then
   assert sqlerrm like 'A reason is required%', 'unexpected error: ' || sqlerrm;
 end $$;
 
--- 6c) Can't take back leads the SDR already used (Alexander has 0 in hand)
-do $$ begin
-  perform return_assignment((select a.id from assignments a join sdrs s on s.id=a.sdr_id
-                              where s.full_name='Alexander Skodras' limit 1), 'test');
-  raise exception 'should not reach here';
-exception when others then
-  assert sqlerrm like 'Alexander Skodras has only 0 unused leads%', 'unexpected error: ' || sqlerrm;
-end $$;
-
 -- 6d) Full revert of the rest; then a second revert is refused
 select return_assignment((select id from assignments where source='pool'), 'Assigned to wrong SDR') as full_revert;
 do $$ begin
@@ -111,8 +94,8 @@ end $$;
 select assign_leads((select id from sdrs where full_name='Regina Hirsch'), 50) as reassign;
 
 \echo '=== v_sdr_stats ==='
-select full_name, total_assigned, total_returned, total_used, in_hand, avg_daily_used, daily_burn,
-       days_in_hand, utilisation_pct, share_of_assigned_pct, connect_rate_pct
+select full_name, total_assigned, total_returned, assigned_today, days_assigned, window_days,
+       window_assigned, daily_rate, avg_per_assigned_day, share_of_assigned_pct
   from v_sdr_stats order by full_name;
 
 \echo '=== v_team_runway ==='
@@ -127,7 +110,7 @@ select * from runway_forecast(10);
 select * from v_daily_team order by day;
 
 \echo '=== v_weekly_summary ==='
-select week_start, full_name, assigned, used, days_logged, avg_used_per_day from v_weekly_summary order by 1, 3;
+select week_start, full_name, assigned, returned, days_assigned, avg_per_assigned_day from v_weekly_summary order by 1, 3;
 
 \echo '=== v_batch_stats ==='
 select file_name, source, total_rows, inserted_rows, duplicate_rows, invalid_rows, available, assigned, pct_consumed
@@ -138,15 +121,15 @@ select import_lead_batch('no_label.csv',
   '[{"First Name":"No","Last Name":"Label","Email":"no.label@example.net","Mobile Phone Number":"+1 777 123 4567, +1 777 000 0000"}]'::jsonb) as unlabeled_import;
 do $$ begin
   assert (select value #>> '{}' from settings where key='timezone') = 'America/New_York', 'timezone';
-  assert setting_num('usage_lookback_days',0)=15 and setting_num('target_days',0)=10
+  assert setting_num('lookback_days',0)=15 and setting_num('target_days',0)=10
      and setting_num('low_days',0)=7 and setting_num('critical_days',0)=3, 'stock settings';
   assert (select dedupe_key from leads where email='no.label@example.net') = 'e:no.label@example.net', 'bad dedupe key';
 end $$;
 
--- 8) A brand-new SDR with no usage logged has no burn rate (no default target)
+-- 8) A brand-new SDR with no assignments has no rate (no default target)
 insert into sdrs (full_name) values ('Test New SDR');
 do $$ begin
-  assert (select daily_burn from v_sdr_stats where full_name='Test New SDR') is null, 'new SDR should have no burn';
+  assert (select daily_rate from v_sdr_stats where full_name='Test New SDR') is null, 'new SDR should have no rate';
 end $$;
 delete from sdrs where full_name='Test New SDR';
 

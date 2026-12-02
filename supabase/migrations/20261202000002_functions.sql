@@ -238,24 +238,15 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- sdr_in_hand: leads an SDR holds that they have not logged as used
--- ---------------------------------------------------------------------
-create or replace function sdr_in_hand(p_sdr_id uuid)
-returns integer language sql stable as $$
-  select (coalesce((select sum(net_count) from assignments where sdr_id = p_sdr_id), 0)
-        - coalesce((select sum(leads_used) from usage_logs where sdr_id = p_sdr_id), 0))::int
-$$;
-
--- ---------------------------------------------------------------------
 -- return_assignment: UNDO — send some or all of an assignment back to the pool
 --
 -- Process:
 --  1. Jay picks the assignment and enters how many leads to return
 --     (blank = everything still outstanding on it) and a reason (required).
---  2. Checks: the assignment exists and still has leads outstanding; the count
---     is between 1 and what is outstanding; and the SDR still holds at least
---     that many unused leads (in hand). Leads an SDR has already logged as used
---     can't be taken back.
+--  2. Checks: a reason is given; the assignment exists and still has leads
+--     on it; and the count is between 1 and what is still on it. Jay confirms
+--     the SDR has not called the leads being returned, because the system
+--     counts every assigned lead as used.
 --  3. Pool assignments: that many of the assignment's leads go back to
 --     Available, unlinked from the SDR. The last leads in the SDR's list go back
 --     first, because an SDR works from the top. Each lead keeps its original
@@ -265,8 +256,9 @@ $$;
 --  4. The assignment is never deleted. Its returned_count goes up, and its
 --     status becomes 'partially_returned' or 'reverted'. A row in
 --     assignment_returns records the count, the reason, who did it and when.
---  5. The activity log records the return, and every total, runway figure and
---     forecast uses the assignment's net count from then on.
+--  5. The activity log records the return. Every consumption figure, runway
+--     figure and forecast uses the assignment's net count from then on, so
+--     returned leads no longer count as consumed.
 -- ---------------------------------------------------------------------
 create or replace function return_assignment(
   p_assignment_id uuid,
@@ -278,9 +270,7 @@ declare
   v_row       assignments;
   v_remaining integer;
   v_count     integer;
-  v_in_hand   integer;
   v_moved     integer := 0;
-  v_name      text;
 begin
   if p_reason is null or length(btrim(p_reason)) = 0 then
     raise exception 'A reason is required to return leads';
@@ -295,13 +285,6 @@ begin
   v_count := coalesce(p_count, v_remaining);
   if v_count < 1 or v_count > v_remaining then
     raise exception 'You can return between 1 and % leads from this assignment', v_remaining;
-  end if;
-
-  v_in_hand := sdr_in_hand(v_row.sdr_id);
-  if v_count > v_in_hand then
-    select full_name into v_name from sdrs where id = v_row.sdr_id;
-    raise exception '% has only % unused leads in hand, so % cannot be returned. Return % or fewer.',
-      v_name, greatest(v_in_hand, 0), v_count, greatest(v_in_hand, 0);
   end if;
 
   if v_row.source = 'pool' then
@@ -334,36 +317,4 @@ begin
     'still_assigned', v_remaining - v_count,
     'status', (select status from assignments where id = p_assignment_id),
     'pool_available_now', (select count(*) from leads where status = 'available'));
-end $$;
-
--- ---------------------------------------------------------------------
--- log_usage: record (or correct) how many leads an SDR used on a day.
--- Upsert: calling it again for the same SDR + day overwrites that day.
--- ---------------------------------------------------------------------
-create or replace function log_usage(
-  p_sdr_id          uuid,
-  p_leads_used      integer,
-  p_usage_date      date    default null,
-  p_dials           integer default null,
-  p_connects        integer default null,
-  p_meetings_booked integer default null,
-  p_notes           text    default null,
-  p_actor           text    default 'jay'
-) returns jsonb language plpgsql as $$
-declare v_day date := coalesce(p_usage_date, app_today()); v_id uuid;
-begin
-  if p_leads_used is null or p_leads_used < 0 then raise exception 'leads_used must be >= 0'; end if;
-  if not exists (select 1 from sdrs where id = p_sdr_id) then raise exception 'SDR % not found', p_sdr_id; end if;
-
-  insert into usage_logs (sdr_id, usage_date, leads_used, dials, connects, meetings_booked, notes, logged_by)
-  values (p_sdr_id, v_day, p_leads_used, p_dials, p_connects, p_meetings_booked, p_notes, coalesce(p_actor,'jay'))
-  on conflict (sdr_id, usage_date) do update
-     set leads_used = excluded.leads_used, dials = excluded.dials, connects = excluded.connects,
-         meetings_booked = excluded.meetings_booked, notes = excluded.notes,
-         logged_by = excluded.logged_by, updated_at = now()
-  returning id into v_id;
-
-  perform log_activity(p_actor, 'log_usage', 'usage_logs', v_id,
-    jsonb_build_object('sdr_id', p_sdr_id, 'usage_date', v_day, 'leads_used', p_leads_used));
-  return jsonb_build_object('usage_log_id', v_id, 'usage_date', v_day, 'leads_used', p_leads_used);
 end $$;
