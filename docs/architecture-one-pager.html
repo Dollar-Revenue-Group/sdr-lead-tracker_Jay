@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR Lead Tracker Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: one-page internal architecture board, same format as the TechJays Central Lead Routing sheet
+   IDEA: a build board on a single page: inputs, engine steps, front end, rules
+   PICTURE: the card grid, coloured by status
+   COLOUR and TYPE: grey ground, white sections, green built / amber waiting / blue dashed new / grey removed; Inter
+   LAYOUT: title, legend, 1 inputs, 2 engine (numbered, 6 across), 3 front end + 4 rules side by side */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f4f6,#111418);--sec:light-dark(#fff,#191d23);--line:light-dark(#e5e7eb,#2a3038);
+  --ink:light-dark(#111827,#eef0f3);--mute:light-dark(#4b5563,#a9b0bb);
+  --gF:light-dark(#e9f6ec,#14261a);--gB:light-dark(#4caf63,#3f8f52);--gP:#2e9445;
+  --aF:light-dark(#fff4e4,#2b2012);--aB:light-dark(#f4a63a,#b97a26);--aP:#e88a00;
+  --bF:light-dark(#edf3ff,#141e30);--bB:light-dark(#4f86e8,#4f7fd4);--bP:#2f6fe0;
+  --xF:light-dark(#f1f2f4,#1d2127);--xB:light-dark(#b8bec7,#4a515b);--xP:#6b7280;
+  --rF:light-dark(#f7f8fa,#14181d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1600px;margin:0 auto;padding:28px 32px 24px}
+h1{font-size:clamp(24px,2.6vw,34px);line-height:1.1;margin:0 0 6px;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 12px;font-size:14.5px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 16px;color:var(--mute);font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{width:14px;height:14px;border-radius:4px;border:1.5px solid}
+.sw.g{background:var(--gF);border-color:var(--gB)}.sw.a{background:var(--aF);border-color:var(--aB)}.sw.b{background:var(--bF);border-color:var(--bB);border-style:dashed}.sw.x{background:var(--xF);border-color:var(--xB)}
+section{background:var(--sec);border:1px solid var(--line);border-radius:14px;padding:12px 14px 14px;margin-bottom:14px}
+h2{font-size:17px;font-weight:500;margin:0 0 9px}
+.grid{display:grid;gap:9px;grid-template-columns:repeat(var(--c,6),minmax(0,1fr))}
+.card{border:1.5px solid var(--gB);background:var(--gF);border-radius:9px;padding:8px 10px 9px;display:flex;flex-direction:column;gap:4px}
+.card h3{margin:0;font-size:13.5px;font-weight:600}
+.card p{margin:0;font-size:12.5px;line-height:1.4;opacity:.9}
+.pill{align-self:flex-start;margin-top:auto;font-size:10px;font-weight:700;color:#fff;background:var(--gP);border-radius:4px;padding:1px 6px;letter-spacing:.02em}
+.card.a{border-color:var(--aB);background:var(--aF)}.card.a .pill{background:var(--aP)}
+.card.b{border:1.5px dashed var(--bB);background:var(--bF)}.card.b .pill{background:var(--bP)}
+.card.x{border-color:var(--xB);background:var(--xF)}.card.x .pill{background:var(--xP)}
+.two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px}
+.two section{margin-bottom:0}
+.rules{background:var(--rF);border:1px solid var(--line);border-radius:9px;padding:8px 14px 8px 28px;margin:0;font-size:13px}
+.rules li{margin:3px 0}
+@media(max-width:1200px){.grid{--c:4!important}.two{grid-template-columns:1fr}}
+@media(max-width:900px){.grid{--c:3!important}}
+@media(max-width:640px){.grid{--c:1!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>SDR Lead Tracker — Architecture (v4, 4 Dec)</h1>
+<p class="sub">This tracker shows lead stock, how many days it will last, and how fast SDRs use leads. It does <b>not</b> assign leads: SDRs get leads through the sequence enrollment platform, and the tracker reads those enrollments on a schedule. The engine is a Supabase database plus that scheduled sync. The front end is a web app, tested from GitHub, then released on Netlify.</p>
+<div class="legend">
+  <span><i class="sw g"></i>Built</span>
+  <span><i class="sw a"></i>Waiting on an input / to confirm</span>
+  <span><i class="sw b"></i>To build</span>
+  <span><i class="sw x"></i>Removed</span>
+</div>
+
+<section>
+<h2>1 · What feeds the tracker</h2>
+<div class="grid" id="s1" style="--c:5"></div>
+</section>
+
+<section>
+<h2>2 · The engine, step by step</h2>
+<div class="grid" id="s2"></div>
+</section>
+
+<div class="two">
+<section>
+<h2>3 · Front end (web app)</h2>
+<div class="grid" id="s3" style="--c:3"></div>
+</section>
+<section>
+<h2>4 · Rules (4 Dec)</h2>
+<ul class="rules" id="s4"></ul>
+</section>
+</div>
+</div>
+
+<script>
+{
+const G='BUILT',N=['b','NEW'],A=t=>['a',t],X=['x','REMOVED'];
+const S1=[
+ ['Lead lists (TAM)','Each lead list is uploaded as a CSV before it goes into sequences. Together the lists make up the TAM: every lead available to call.',G],
+ ['Sequence enrollment platform','The source of truth for who got which lead. A scheduled sync reads each enrollment: lead, SDR, sequence, date and status.',A('WAITING ON PLATFORM + API')],
+ ['SDR mapping','Links each platform user to Regina Hirsch, Alexander Skodras, Duane Berry or Jimmy Oaks.',N],
+ ['Holidays','Company holidays are skipped, like weekends.',A('WAITING ON LIST')],
+ ['Assignment, undo, usage entry','Removed from the tracker. All of these happen in the platform, so nothing is entered by hand.',X]
+];
+const S2=[
+ ['1. Settings','US Eastern time. Working days are Mon–Fri minus holidays. 15-day lookback. Target stock 10 days. Low under 7 days, Critical under 3.',G],
+ ['2–3. Read & validate lists','Column names are matched loosely. Rows with no phone number are rejected.',G],
+ ['4–5. Dedupe lists','Matched on email, then phone, then LinkedIn, against every list ever uploaded.',G],
+ ['6. TAM pool','New leads wait as Not enrolled, tagged with their list.',G],
+ ['7–8. Pull & save enrollments','The sync fetches enrollments that are new or changed since the last run. Each is stored once by its platform ID, so there are no double counts.',N],
+ ['9. Map SDR','Platform user → SDR. An unknown user is flagged and not counted.',N],
+ ['10–11. Match to TAM','Matched on email, then phone, then LinkedIn, and the lead becomes Enrolled. An enrollment with no match is counted as "outside TAM".',N],
+ ['12. Consumed once','A lead is counted as used once, on its first enrollment date. Re-enrollments add to the SDR\'s load, not to TAM burn.',N],
+ ['13. Corrections','If an enrollment is deleted in the platform, the lead goes back to Not enrolled.',A('RULE TO CONFIRM')],
+ ['14–15. Daily usage','Saved for each working day, for the team, each SDR and each list: leads used and total enrollments.',N],
+ ['16. Usage analytics','Compared with the 15-day average, yesterday, the 7-day average and the same weekday last week. Week and month so far vs pace. Flags high or low days (±30%) and days with no usage.',A('THRESHOLD TO CONFIRM')],
+ ['17. SDR daily rate','Leads enrolled per working day over the last 15 working days, counted from the SDR\'s first enrollment.',G],
+ ['18. Consume ratio','Each SDR\'s share of the team\'s enrollments, and their rate compared with the team average.',A('DEFINITION TO CONFIRM')],
+ ['19. TAM burn','The team rate is the sum of the SDRs\' rates. TAM used per day, week and month, against the previous period, with % used and burn per list.',N],
+ ['20. Runway & status','Remaining TAM ÷ team rate = days left, plus a run-out date. Shows Critical, Low, Healthy or At target.',G],
+ ['21. Target & gap','Leads to add = team rate × 10 days − remaining TAM.',G],
+ ['22. Forecast','Day by day for the next 10 working days: opening TAM, expected use, closing TAM and leads still to source.',G],
+ ['23. Sync log','Each run\'s counts, matches and errors. A failed run shows a banner on the dashboard.',N]
+];
+const S3=[
+ ['Daily usage dashboard','Today vs the average, the 30-day usage chart, an SDR table and an SDR × day grid, pace, and flags.'],
+ ['TAM & runway','Remaining TAM, days left, status, run-out date, leads to add, and the forecast.'],
+ ['TAM burn','Daily, weekly and monthly burn against the previous period, split by list.'],
+ ['SDR view','Leads per day, the 15-day rate, the consume ratio, and flags.'],
+ ['Lead lists','Upload, preview, and dedupe results. Also shows what\'s left in each list.'],
+ ['Sync & settings','Sync status, SDR mapping, holidays and thresholds.']
+];
+const S4=[
+ 'The tracker never assigns leads. It reads enrollments from the sequence platform.',
+ 'TAM comes only from uploaded lead lists. No data providers are connected.',
+ 'Consumption = first enrollment. Each lead is counted once.',
+ 'Daily rate = average over the last 15 working days.',
+ 'Target stock is 10 days. Under 7 days is Low, and under 3 is Critical.',
+ 'Rows without a phone number are rejected. Dedupe uses email, then phone, then LinkedIn.',
+ '"Today" is US Eastern time. Working days are Mon–Fri minus holidays.',
+ 'Test from GitHub first, then release on Netlify.'
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};
+document.getElementById('s1').innerHTML=S1.map(card).join('');
+document.getElementById('s2').innerHTML=S2.map(card).join('');
+document.getElementById('s3').innerHTML=S3.map(([h,p])=>card([h,p,N])).join('');
+document.getElementById('s4').innerHTML=S4.map(r=>`<li>${esc(r)}</li>`).join('');
+}
+</script>
+</body>
+</html>
