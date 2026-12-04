@@ -1,23 +1,20 @@
 # SDR Lead Tracker
 
-DRG's internal system for tracking the calling leads assigned to SDRs: uploads, daily
-assignments, consumption, and how many days of leads are left.
+DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is left, how many days it will last, and how fast each SDR uses leads, measured day by day, week by week and month by month. It reads enrollments from the sequence enrollment platform and never assigns leads itself.
 
-- Process flow (visual): [docs/architecture.html](docs/architecture.html) / `docs/SDR-Lead-Tracker-Architecture-v4-draft.png`
-- Architecture, data model, API and analytics: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Database migrations: `supabase/migrations/`
-- Seed data (SDR roster): `supabase/seed.sql`
+- Architecture, one page: `docs/architecture-one-pager.html` (also as `.png` and `.pdf`)
+- Backend reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Connecting the platform: [docs/SYNC.md](docs/SYNC.md)
+- Database: `supabase/migrations/` (apply in order), then `supabase/seed.sql`
 - Local test: `bash tests/run_local.sh` (needs a local Postgres)
 
-## Deploying the backend to Supabase
+## Branches
 
-Use either option:
-
-1. **Supabase CLI:** run `supabase link --project-ref <ref>` and then `supabase db push`.
-   After that, run `supabase/seed.sql` in the SQL editor.
-2. **SQL editor:** paste the files in `supabase/migrations/` in order, then paste `seed.sql`.
+- `staging`: work in progress and testing
+- `main`: released, and goes to Netlify once staging is signed off
 
 ## Status
 
-- [x] Phase 1: backend (schema, RPC API, analytics views, tests)
-- [ ] Phase 2: web frontend
+- [x] Backend v4: schema, list import, enrollment sync and matching, usage analytics, TAM burn, runway and forecast, tests
+- [ ] Platform connector (waiting on which platform, and API access)
+- [ ] Front end

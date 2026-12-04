@@ -1,91 +1,93 @@
-# SDR Lead Tracker — Backend Architecture
+# SDR Lead Tracker — Backend (v4)
 
-An internal intelligence system for tracking the calling leads DRG assigns to its SDRs
-(Regina Hirsch, Alexander Skodras, Duane Berry, Jimmy Oaks): what was uploaded, what was
-assigned to whom, how fast each SDR uses their leads, and how many days of leads are left.
+The tracker shows lead stock (TAM), how many days it will last, and how fast the SDRs
+(Regina Hirsch, Alexander Skodras, Duane Berry, Jimmy Oaks) use leads. It does **not** assign
+leads: SDRs get leads through the sequence enrollment platform, and the tracker reads those
+enrollments on a schedule.
 
-**Phase 1 (this repo now):** backend database + API. **Phase 2:** web frontend.
-Assignment is **manual only**: each SDR is assigned separately. The visual process flow is in `docs/architecture.html`, with a PNG copy beside it.
+- One-page visual: [`architecture-one-pager.html`](architecture-one-pager.html), with a PNG and PDF alongside it
+- How to connect the platform: [`SYNC.md`](SYNC.md)
 
 ## Stack
 
-| Layer | Choice | Why |
-|---|---|---|
-| Database + API | **Supabase (Postgres)** | Same as the ATS and the DRG data vault. Supabase exposes every table, view and function as a REST API automatically, so no separate server is needed. |
-| Business logic | Postgres functions (RPC) | Rules live in one place and every screen calls the same functions. |
-| Analytics | Postgres views | Always current with no cron jobs. The frontend just reads them. |
-| Frontend (phase 2) | HTML/JS on Netlify, with Supabase Auth login | Same pattern as the ATS. CSVs are parsed in the browser with PapaParse. |
-
-No data providers or CRM are connected. Leads come in only through CSV upload. There is **no usage logging**: every lead assigned to an SDR counts as consumed on the day it was assigned, and returned leads stop counting.
+| Layer | Choice |
+|---|---|
+| Database + API | Supabase (Postgres). Tables, views and functions are exposed through Supabase's REST API. |
+| Logic | Postgres functions, so every client follows the same rules |
+| Analytics | Postgres views, which are always current and need no cron jobs |
+| Sync | A scheduled job (n8n or a Supabase function) calls the platform API, then `ingest_enrollments` |
+| Front end | Web app, tested from GitHub (`staging` branch) first, then released on Netlify |
 
 ```mermaid
 flowchart LR
-  CSV[Lead CSV] -->|PapaParse in browser| FE[Web app<br/>Netlify]
-  FE -->|rpc import_lead_batch| DB[(Supabase Postgres)]
-  FE -->|rpc assign_leads (manual, one SDR)| DB
-  FE -->|rpc return_assignment (undo)| DB
-  DB -->|views: v_team_runway, v_sdr_stats, ...| FE
+  CSV[Lead list CSV] -->|import_lead_batch| DB[(Supabase)]
+  PLAT[Sequence platform API] -->|scheduled sync: start_sync → ingest_enrollments → finish_sync| DB
+  DB -->|views| FE[Web app: daily usage, TAM, SDRs, lists, sync]
 ```
 
 ## Data model
 
-```mermaid
-erDiagram
-  lead_batches ||--o{ leads : contains
-  sdrs ||--o{ assignments : receives
-  assignments ||--o{ leads : "links (pool assignments)"
-  lead_batches ||--o{ assignments : "optional source"
-```
-
-| Table | One row per | Key columns |
+| Table | One row per | Notes |
 |---|---|---|
-| `sdrs` | SDR | name, email, `is_active` |
-| `lead_batches` | CSV upload | file name, optional source label, list name, total / inserted / duplicate / invalid counts |
-| `leads` | lead in the pool | contact fields, original CSV row (`raw`), `dedupe_key`, `status` (available → assigned), assigned SDR |
-| `assignments` | manual handover of N leads to one SDR on a date | `lead_count`, `returned_count`, `net_count`, `status` (active / partially_returned / reverted), `source` = `pool` or `count_only` |
-| `assignment_returns` | undo | count returned, reason (required), who, when. Append-only. |
-| `holidays` | company holiday | excluded from working-day maths, along with Saturday and Sunday |
-| `settings` | tunable | timezone (**US Eastern**), consumption-rate lookback (**15 working days**), target stock (**10 days**), Low under **7 days**, Critical under **3 days**, require phone (**on**) |
-| `activity_log` | write action | who did what and when. Append-only. |
+| `lead_batches` | uploaded lead list | total / new / duplicate / invalid counts |
+| `leads` | TAM lead | `status` is `not_enrolled` or `enrolled`; `first_enrollment_id`, `first_enrolled_on`; normalised email / phone / LinkedIn for matching |
+| `enrollments` | enrollment in the platform | unique on (`platform`, `platform_enrollment_id`); SDR; contact; sequence; `enrolled_on` (US Eastern date); `status`; `is_deleted`; matched `lead_id`; `is_first_for_lead` |
+| `sdr_platform_users` | platform user | maps to an SDR. New users arrive unmapped and aren't counted for any SDR until mapped. |
+| `sync_runs` | sync run | read / new / updated / rejected / deleted / matched / outside-TAM / unmapped counts, plus the error if it failed |
+| `sdrs`, `holidays`, `settings`, `activity_log` | | |
 
-## API (RPC functions)
+## Functions (RPC)
 
-| Function | What it does |
+| Function | Purpose |
 |---|---|
-| `import_lead_batch(p_file_name, p_rows, p_source, p_list_name, p_notes)` | Takes the CSV rows as JSON. Matches headers loosely, so "First Name", "first_name" and "FirstName" all work, and the common variants of the email, phone and LinkedIn column names are recognised. If a cell holds several phone numbers, the first one is used. Dedupes within the file and against everything already uploaded, using email, then phone, then LinkedIn. Rejects rows with no phone. Returns `{total, inserted, duplicates, invalid, pool_available_now}`. |
-| `assign_leads(p_sdr_id, p_count, p_assigned_on, p_from_pool, p_batch_id, p_allow_partial, p_notes)` | Assigns N leads to one SDR. By default it pulls the oldest available leads from the pool (first in, first out). If the pool is short it fails, unless `p_allow_partial` is set. With `p_from_pool = false` it records a count only. |
-| `return_assignment(p_assignment_id, p_reason, p_count)` | Undo. Returns some or all of an assignment to the pool. A reason is required. The count can't be more than what's still on the assignment. The admin confirms the SDR hasn't called the returned leads. For pool assignments, the leads go back to Available in their original queue place, last-assigned first. The assignment is kept with a new status, and the return is recorded in `assignment_returns` and the activity log. |
-| `runway_forecast(p_days)` | Projects stock day by day for the next N working days. |
+| `import_lead_batch(file_name, rows, list_name, notes)` | Upload a lead list. Column names are matched loosely, rows with no phone are rejected, and duplicates are matched on email, then phone, then LinkedIn, against every list. Afterwards, enrollments that were outside TAM are re-matched against the new leads. |
+| `start_sync(platform, source)` → run id | Opens a sync run. |
+| `ingest_enrollments(rows, platform, run_id)` | Saves a page of enrollments from the API or a CSV export. It is idempotent (it upserts by platform ID, or by a hash when the data has no ID), records platform users, maps SDRs, matches each enrollment to a TAM lead, and recomputes which enrollment is each lead's first. |
+| `mark_enrollments_deleted(platform, ids, run_id)` | Marks enrollments as deleted in the platform. Their leads go back to Not enrolled. |
+| `finish_sync(run_id, error)` | Closes the run as success or failed. |
+| `map_platform_user(platform, user_id, sdr_id)` | Maps a platform user to an SDR and re-attributes their enrollments. |
+| `rematch_unmatched_enrollments()` | Retries enrollments that are outside TAM. It runs automatically after every list upload. |
+| `runway_forecast(days)` | Day-by-day projection of remaining TAM. |
 
-## Analytics (views)
+## Views (what the screens read)
 
-| View | Answers |
+| View | Screen |
 |---|---|
-| `v_team_runway` | Headline KPIs: pool available, team daily rate, assigned today / this week / this month, runway in working days, projected run-out date, weekly requirement, target stock (rate × 10 days), leads needed to reach target, and status (Critical under 3 days, Low under 7, Healthy, At target at 10 or more). |
-| `runway_forecast(n)` | "Will our leads last 1 day, 2 days, 3 days?" Opening stock, projected use, closing stock, % covered, and the cumulative leads still to source, for each working day. |
-| `v_sdr_stats` | Per SDR: net assigned, returned, today / this week / this month, days assigned, first and last assignment date, daily rate (15 working days), average per assigned day, and share of all leads assigned. |
-| `v_daily_activity` / `v_daily_team` | Day-by-day assigned vs used, per SDR and for the team. |
-| `v_weekly_summary` | Week-by-week totals and average use per day, per SDR. |
-| `v_batch_stats` | Per CSV upload: inserted, duplicates, invalid, still available, % consumed. |
-| `v_pool_by_source` | Available leads broken down by source and list. |
+| `v_team_runway` | Dashboard KPI row and TAM & runway: remaining and total TAM, % used, team rate, used today, last working day, change, week- and month-to-date vs pace, runway, run-out date, target, leads to add, weekly need, status, outside-TAM and unmapped counts, last sync |
+| `v_usage_daily_team`, `v_usage_daily_sdr` | Daily usage chart and SDR × day grid |
+| `v_usage_analytics` | Per day, for each SDR and the team: vs previous day, 7- and 15-day averages, same weekday last week, % vs average, and flags (`high` / `low` / `zero`) |
+| `v_sdr_stats` | SDR table and SDR view: today, last day, 15-day totals, daily rate, 7-day average, trend, consume ratio, rate vs team average, share of today, re-enrollments, last flag |
+| `v_tam_burn_daily` / `_weekly` / `_monthly` | TAM burn: per period, vs previous period, cumulative % of TAM used, and whether the period is still in progress |
+| `v_burn_by_list` | Lead lists: size, used, remaining, % used, used today / this week / this month, 15-day daily average |
+| `v_day_detail` | Day detail: the enrollments behind a day |
+| `v_sync_status`, `v_platform_users` | Sync & settings |
 
-### Key definitions
+## Definitions
 
-- **Consumption** = leads assigned (net of returns). Nobody logs usage.
-- **SDR daily rate** = net leads assigned over the last 15 completed working days, divided by the working days in that window since the SDR's first assignment. A day with no assignment counts as 0, so a batch meant to last several days is spread across them. Today isn't included.
-- **Team rate** = the sum of the active SDRs' daily rates.
-- **Runway** = leads in the pool ÷ team rate, in working days (Monday to Friday, minus holidays). Target stock is the team rate × 10. Status is Critical under 3 days and Low under 7.
-- **Today** = the current date in US Eastern time.
+- **TAM** = every lead in the uploaded lists. **Remaining TAM** = leads not enrolled yet.
+- **Leads used (a day)** = TAM leads whose first enrollment falls on that day, credited to the SDR who made it. Re-enrollments add to the SDR's load (`enrollments`) but not to TAM burn.
+- **SDR daily rate** = leads used over the last 15 completed working days, divided by the working days in that window since the SDR's first activity. A day with no usage counts as 0.
+- **Team rate** = the sum of the active SDRs' rates. **Runway** = remaining TAM ÷ team rate, in working days.
+- **Target stock** = team rate × 10. Status is Critical under 3 days, Low under 7, Healthy, or At target at 10 or more.
+- **Consume ratio** = the SDR's share of the team's enrollments over 15 days, plus their rate vs the team average per SDR. *(Definition to confirm.)*
+- **Flags** = a day 30% or more above or below the 15-day average is `high` or `low`; a working day with nothing used is `zero`. Flags need 5 or more prior working days and are never set for today. *(The 30% threshold is a setting to confirm.)*
+- **Deleted enrollments** don't count, and the lead returns to the TAM. *(Rule to confirm; the setting is `reverse_deleted_enrollments`.)*
+- **Days:** US Eastern time. Working days are Monday to Friday, minus `holidays`.
 
-## Security
+## Access
 
-- Row Level Security is on for every table. Only signed-in Supabase Auth users can read or write, so the public anon key alone gets nothing.
-- The activity log is append-only.
+Signed-in users of the web app can read and write. The public anon key alone gets nothing. The sync uses the `service_role` key on the server only.
 
 ## Testing
 
-`bash tests/run_local.sh` creates a throwaway local Postgres database, applies all migrations and the seed, and runs `tests/test_backend.sql`. That test covers CSV import and dedupe, re-upload overlap, manual assignment, pool exhaustion, rate maths (including multi-day batches), partial and full undo, and every view.
+`bash tests/run_local.sh` creates a throwaway Postgres database, applies the migrations and seed, and runs `tests/test_backend.sql`. That test covers:
 
-## Roadmap
-
-1. **Frontend:** dashboard (KPIs and runway), manual assignment screen, returns (undo), CSV upload with a preview, and history.
+- list import and dedupe
+- 15 working days of simulated platform enrollments, sent in pages
+- idempotent re-sync
+- rates, consume ratio and flags
+- unmapped users and mapping them
+- deletions
+- a late list re-matching outside-TAM enrollments
+- CSV exports with no IDs
+- every view
