@@ -5,5 +5,7 @@ window.APP_CONFIG = {
   SUPABASE_URL: 'https://uzxrvxxtnisfzrzahhxy.supabase.co',
   SUPABASE_KEY: 'sb_publishable_7KciUrV9naQVdfe8JCwejw_WATqgzJB',
   // Open the app with ?demo=1 to explore it with built-in sample data (read-only, no login).
-  DEMO_DATA_URL: 'demo/demo-data.json'
+  DEMO_DATA_URL: 'demo/demo-data.json',
+  // true = always show the sample data (used for preview links where the live database is not reachable)
+  FORCE_DEMO: false
 };
