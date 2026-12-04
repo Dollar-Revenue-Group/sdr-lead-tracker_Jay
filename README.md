@@ -8,6 +8,10 @@ DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is 
 - Database: `supabase/migrations/` (apply in order), then `supabase/seed.sql`
 - Local test: `bash tests/run_local.sh` (needs a local Postgres)
 
+## Environments
+
+- **Database:** Supabase project "SDR Lead Tracker" in the Techjays (TJ) organisation, ref `uzxrvxxtnisfzrzahhxy`, region us-east-1. All 4 migrations and the seed were applied on 4 Dec 2026 through the SQL editor.
+
 ## Branches
 
 - `staging`: work in progress and testing
@@ -16,5 +20,6 @@ DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is 
 ## Status
 
 - [x] Backend v4: schema, list import, enrollment sync and matching, usage analytics, TAM burn, runway and forecast, tests
+- [x] Deployed to Supabase (Techjays), with a rolled-back smoke test passing
 - [ ] Platform connector (waiting on which platform, and API access)
 - [ ] Front end
