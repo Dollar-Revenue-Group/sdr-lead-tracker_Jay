@@ -71,13 +71,19 @@ h2{font-size:21px;font-weight:500;margin:0 0 14px}
 <div class="grid" id="s2"></div>
 </section>
 
+<section>
+<h2>3 · Daily usage dashboard</h2>
+<p style="margin:-6px 0 14px;color:var(--mute);font-size:14px">The first screen of the web app. It's built from steps 15–16 and refreshes after every sync. Every panel can be filtered by date range, SDR and list, and exported to CSV.</p>
+<div class="grid" id="s3u" style="--c:4"></div>
+</section>
+
 <div class="two">
 <section>
-<h2>3 · Front end (web app)</h2>
+<h2>4 · Front end (web app)</h2>
 <div class="grid" id="s3" style="--c:3"></div>
 </section>
 <section>
-<h2>4 · Rules (4 Dec)</h2>
+<h2>5 · Rules (4 Dec)</h2>
 <ul class="rules" id="s4"></ul>
 </section>
 </div>
@@ -109,22 +115,35 @@ const S2=[
  ['12. Consumed once','A lead counts as consumed once, on its first enrollment date. A re-enrollment counts toward that SDR\'s daily load, but not toward TAM burn again.',N],
  ['13. Corrections','If an enrollment is deleted in the platform, the next sync reverses it and the lead goes back to Not enrolled.',A('RULE TO CONFIRM')],
  ['14. Leads per SDR per day','Enrollments per SDR for each working day, plus today, this week and this month.',N],
- ['15. SDR daily rate','Leads enrolled per working day over the last 15 completed working days, counted from the SDR\'s first enrollment. A day with no enrollments counts as 0.',G],
- ['16. Consume ratio','Each SDR\'s share of the team\'s enrollments, and their daily rate compared with the team average per SDR.',A('DEFINITION TO CONFIRM')],
- ['17. Team burn rate','The sum of the active SDRs\' daily rates: how many TAM leads the team uses per working day.',G],
- ['18. TAM burn: day / week / month','New TAM leads consumed per day, per week and per month. For each: the change from the previous period, the % of TAM used so far, and burn per list.',N],
- ['19. Runway & status','Remaining TAM ÷ team burn rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, 7 or more is Healthy, and 10 or more is At target.',G],
- ['20. Target & gap','Target stock is the team burn rate × 10 days. Leads to add is the target minus the remaining TAM, never below 0.',G],
- ['21. Forecast','Day by day for the next 10 working days: opening TAM, expected use, closing TAM, % covered, and leads still to source. Today only counts enrollments that haven\'t happened yet.',G],
- ['22. Sync log','Each run records when it ran and how many records were read, new, matched, unmatched or errored. A failed run shows a banner on the dashboard.',N]
+ ['15. Daily usage','Built after every sync and stored per working day. Leads used = new TAM leads first enrolled that day. Also stores total enrollments (re-enrollments included), and splits both by SDR and by list.',N],
+ ['16. Usage analytics','For each day, team and SDR: today vs the 15-day average; change from the day before; 7-working-day moving average; same weekday last week; week-to-date and month-to-date vs pace; and flags for spikes, dips and zero-usage days.',N],
+ ['17. SDR daily rate','Leads enrolled per working day over the last 15 completed working days, counted from the SDR\'s first enrollment. A day with no enrollments counts as 0.',G],
+ ['18. Consume ratio','Each SDR\'s share of the team\'s enrollments, and their daily rate compared with the team average per SDR.',A('DEFINITION TO CONFIRM')],
+ ['19. Team burn rate','The sum of the active SDRs\' daily rates: how many TAM leads the team uses per working day.',G],
+ ['20. TAM burn: day / week / month','New TAM leads consumed per day, per week and per month. For each: the change from the previous period, the % of TAM used so far, and burn per list.',N],
+ ['21. Runway & status','Remaining TAM ÷ team burn rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, 7 or more is Healthy, and 10 or more is At target.',G],
+ ['22. Target & gap','Target stock is the team burn rate × 10 days. Leads to add is the target minus the remaining TAM, never below 0.',G],
+ ['23. Forecast','Day by day for the next 10 working days: opening TAM, expected use, closing TAM, % covered, and leads still to source. Today only counts enrollments that haven\'t happened yet.',G],
+ ['24. Sync log','Each run records when it ran and how many records were read, new, matched, unmatched or errored. A failed run shows a banner on the dashboard.',N]
 ];
 const S3=[
- ['Dashboard','Remaining TAM, days left, status, run-out date, leads to add, and the 10-day forecast.'],
+ ['Daily usage dashboard','Today\'s usage, trends, SDR breakdown and flags. See section 3.'],
+ ['TAM dashboard','Remaining TAM, days left, status, run-out date, leads to add, and the 10-day forecast.'],
  ['TAM burn','Daily, weekly and monthly burn charts, compared with the previous period, with the split by list.'],
- ['SDR view','Leads per day, the 15-day rate and the consume ratio for each SDR.'],
+ ['SDR view','One SDR\'s daily usage history, 15-day rate, consume ratio and flags.'],
  ['Lead lists','Upload a CSV, preview it, then see new, duplicate and invalid counts. Also shows what\'s left of each list.'],
  ['Sync status','Last run, counts, errors, unmapped users, and enrollments outside TAM.'],
  ['Settings','SDR mapping, holidays, and the thresholds.']
+];
+const S3U=[
+ ['KPI row','Leads used today, compared with the 15-day average. Also: the change from yesterday, week-to-date and month-to-date totals against pace, remaining TAM, and days left.'],
+ ['Daily usage chart','Bars for each of the last 30 working days, stacked by SDR. Lines show the 7-day moving average and the 15-day average.'],
+ ['SDR daily table','Per SDR: today, yesterday, the 15-day rate, the share of today\'s usage, a trend arrow against their own average, and any flag.'],
+ ['SDR × day heatmap','The last 15 working days for each SDR, shaded by leads used. Gaps and heavy days stand out at a glance.'],
+ ['Pace tracker','Week-to-date and month-to-date usage compared with the expected pace (team rate × working days so far). Shows ahead or behind, in leads and in %.'],
+ ['Usage by list','Leads used today and this week from each uploaded list, and what\'s left in each list.'],
+ ['Flags','A day 30% or more above or below an SDR\'s 15-day average, a working day with zero usage, enrollments outside TAM, unmapped users, and a failed sync.',A('THRESHOLD TO CONFIRM')],
+ ['Day detail','Click any day to see the enrollments behind it, by SDR, list and sequence.']
 ];
 const S4=[
  'The tracker does not assign leads. Assignment happens in the sequence platform, and the tracker reads it.',
@@ -135,12 +154,14 @@ const S4=[
  'Rows without a phone number are rejected. Duplicates are matched on email, then phone, then LinkedIn.',
  'Nothing is entered by hand except list uploads and settings.',
  '"Today" is set by US Eastern time. Working days are Monday to Friday, minus holidays.',
+ 'Daily usage = new TAM leads first enrolled on that working day, per SDR and for the team.',
  'Test from GitHub first, then release on Netlify.'
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};
 document.getElementById('s1').innerHTML=S1.map(card).join('');
 document.getElementById('s2').innerHTML=S2.map(card).join('');
+document.getElementById('s3u').innerHTML=S3U.map(([h,p,st])=>card([h,p,st||N])).join('');
 document.getElementById('s3').innerHTML=S3.map(([h,p])=>card([h,p,N])).join('');
 document.getElementById('s4').innerHTML=S4.map(r=>`<li>${esc(r)}</li>`).join('');
 }
