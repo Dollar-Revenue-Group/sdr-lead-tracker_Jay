@@ -15,9 +15,12 @@ DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is 
 
 - **Database:** Supabase project "SDR Lead Tracker" in the Techjays (TJ) organisation, ref `uzxrvxxtnisfzrzahhxy`, region us-east-1. Migrations 001–004 and the seed were applied on 4 Dec 2026, and 005 (chunked uploads) after it, all through the SQL editor.
 
+- **Staging web app (GitHub Pages):** https://dollar-revenue-group.github.io/sdr-lead-tracker_Jay/ (sample data: add `?demo=1`). The `gh-pages` branch is the `web/` folder of `staging`. To update it: `git subtree split --prefix=web -b gh-pages-build && git push -f origin gh-pages-build:gh-pages`
+
 ## Branches
 
 - `staging`: work in progress and testing
+- `gh-pages`: built from `web/` on `staging` (GitHub Pages)
 - `main`: released, and goes to Netlify once staging is signed off
 
 ## Status
