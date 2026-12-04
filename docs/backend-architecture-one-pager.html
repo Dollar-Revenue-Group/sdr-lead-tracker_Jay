@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR Lead Tracker Backend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: one-page internal architecture board, same format as the TechJays Central Lead Routing sheet
+   IDEA: a build board on a single page: inputs, engine steps, front end, rules
+   PICTURE: the card grid, coloured by status
+   COLOUR and TYPE: grey ground, white sections, green built / amber waiting / blue dashed new / grey removed; Inter
+   LAYOUT: title, legend, 1 inputs, 2 engine (numbered, 6 across), 3 front end + 4 rules side by side */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f4f6,#111418);--sec:light-dark(#fff,#191d23);--line:light-dark(#e5e7eb,#2a3038);
+  --ink:light-dark(#111827,#eef0f3);--mute:light-dark(#4b5563,#a9b0bb);
+  --gF:light-dark(#e9f6ec,#14261a);--gB:light-dark(#4caf63,#3f8f52);--gP:#2e9445;
+  --aF:light-dark(#fff4e4,#2b2012);--aB:light-dark(#f4a63a,#b97a26);--aP:#e88a00;
+  --bF:light-dark(#edf3ff,#141e30);--bB:light-dark(#4f86e8,#4f7fd4);--bP:#2f6fe0;
+  --xF:light-dark(#f1f2f4,#1d2127);--xB:light-dark(#b8bec7,#4a515b);--xP:#6b7280;
+  --rF:light-dark(#f7f8fa,#14181d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1600px;margin:0 auto;padding:28px 32px 24px}
+h1{font-size:clamp(24px,2.6vw,34px);line-height:1.1;margin:0 0 6px;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 12px;font-size:14.5px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 16px;color:var(--mute);font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{width:14px;height:14px;border-radius:4px;border:1.5px solid}
+.sw.g{background:var(--gF);border-color:var(--gB)}.sw.a{background:var(--aF);border-color:var(--aB)}.sw.b{background:var(--bF);border-color:var(--bB);border-style:dashed}.sw.x{background:var(--xF);border-color:var(--xB)}
+section{background:var(--sec);border:1px solid var(--line);border-radius:14px;padding:12px 14px 14px;margin-bottom:14px}
+h2{font-size:17px;font-weight:500;margin:0 0 9px}
+.grid{display:grid;gap:9px;grid-template-columns:repeat(var(--c,6),minmax(0,1fr))}
+.card{border:1.5px solid var(--gB);background:var(--gF);border-radius:9px;padding:8px 10px 9px;display:flex;flex-direction:column;gap:4px}
+.card h3{margin:0;font-size:13.5px;font-weight:600}
+.card p{margin:0;font-size:12.5px;line-height:1.4;opacity:.9}
+.pill{align-self:flex-start;margin-top:auto;font-size:10px;font-weight:700;color:#fff;background:var(--gP);border-radius:4px;padding:1px 6px;letter-spacing:.02em}
+.card.a{border-color:var(--aB);background:var(--aF)}.card.a .pill{background:var(--aP)}
+.card.b{border:1.5px dashed var(--bB);background:var(--bF)}.card.b .pill{background:var(--bP)}
+.card.x{border-color:var(--xB);background:var(--xF)}.card.x .pill{background:var(--xP)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
+code{font-size:11.5px;background:rgba(127,127,127,.12);border-radius:4px;padding:0 3px}
+.card p code{white-space:nowrap}
+.two section{margin-bottom:0}
+.rules{background:var(--rF);border:1px solid var(--line);border-radius:9px;padding:8px 14px 8px 28px;margin:0;font-size:13px}
+.rules li{margin:3px 0}
+@media(max-width:1200px){.grid{--c:4!important}.two{grid-template-columns:1fr}}
+@media(max-width:900px){.grid{--c:3!important}}
+@media(max-width:640px){.grid{--c:1!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>SDR Lead Tracker — Backend Architecture (v5, 5 Dec)</h1>
+<p class="sub">The engine is the Supabase project <b>SDR Lead Tracker</b> (Techjays org, ref <code>uzxrvxxtnisfzrzahhxy</code>, us-east-1). Data and logic both live there: Postgres tables store the data, and Postgres functions and views hold every rule and calculation. Numbers are computed each time a screen reads a view, so there is no cron job and no copy of the data. The front end is a static web app in GitHub Pages (<code>gh-pages</code>, built from <code>staging</code>), moving to Netlify after sign-off. No n8n is used yet. The tracker never assigns leads; it only reads enrollments.</p>
+<div class="legend">
+  <span><i class="sw g"></i>Built &amp; live</span>
+  <span><i class="sw a"></i>Waiting on an input / to confirm</span>
+  <span><i class="sw b"></i>To build</span>
+</div>
+
+<section>
+<h2>1 · What feeds it</h2>
+<div class="grid" id="s1" style="--c:5"></div>
+</section>
+
+<section>
+<h2>2 · The engine, step by step (where each step runs)</h2>
+<div class="grid" id="s2"></div>
+</section>
+
+<section>
+<h2>3 · Where the data lives (Supabase Postgres, schema <code>public</code>)</h2>
+<div class="grid" id="s3" style="--c:5"></div>
+</section>
+
+<div class="two">
+<section>
+<h2>4 · Access, hosting &amp; delivery</h2>
+<div class="grid" id="s4" style="--c:3"></div>
+</section>
+<section>
+<h2>5 · Rules (5 Dec)</h2>
+<ul class="rules" id="s5"></ul>
+</section>
+</div>
+</div>
+
+<script>
+{
+const G='BUILT',L='LIVE',N=['b','TO BUILD'],A=t=>['a',t];
+const S1=[
+ ['Lead list CSV','The admin uploads it on the Lead lists screen. The browser parses it and sends it in 2,000-row chunks to import_lead_batch(). This is the only source of TAM.',L],
+ ['Enrollment CSV export','A CSV export from the sequence platform, imported on the Sync screen: start_sync → ingest_enrollments (1,000 rows per call) → finish_sync.',L],
+ ['Platform API connector','A scheduled pull of new or changed enrollments (hourly in the daytime, plus a nightly re-read). It will be n8n or a Supabase scheduled function, using the service_role key on the server. It calls the same 3 functions.',A('WAITING ON PLATFORM + API')],
+ ['SDR mapping & settings','On the Settings screen: map_platform_user() links each platform user to an SDR. The rules live in the settings table.',L],
+ ['Holidays','Rows in the holidays table, skipped like weekends in every working-day number.',A('WAITING ON LIST')]
+];
+const S2=[
+ ['1. Parse (browser)','PapaParse reads the CSV on the user\'s device. Columns are previewed and checked, then sent over HTTPS through supabase-js RPC calls.',L],
+ ['2. Map columns','norm_keys() in the database matches headers loosely ("First Name", "first_name", "FirstName") to email, phone, LinkedIn, name and company.',L],
+ ['3. Validate','norm_email(), norm_phone() (first number, at least 7 digits) and norm_linkedin(). Rows with no phone are rejected (require_phone setting).',L],
+ ['4. Dedupe → TAM','dedupe_key is email, else phone, else LinkedIn, and is unique across all leads. Writes to lead_batches (counts) and leads (Not enrolled). Chunks append to one upload.',L],
+ ['5. Open sync run','start_sync() adds a sync_runs row; finish_sync() closes it as success or failed, with the error. A failed run shows a banner in the app.',L],
+ ['6. Ingest enrollments','ingest_enrollments() matches fields loosely. parse_ts() handles ISO, epoch, or local time read as ET. It upserts into enrollments by platform ID, or a hash of the row if there\'s no ID, so syncs are idempotent.',L],
+ ['7. Platform users','Every user seen is saved in sdr_platform_users, unmapped at first. Unmapped users\' enrollments aren\'t credited to an SDR until mapped; mapping also credits past ones.',L],
+ ['8. Match to TAM','match_enrollments() links each enrollment to a lead by email, then phone, then LinkedIn. No match means outside TAM. rematch runs after every list upload.',L],
+ ['9. Consumption','recompute_lead_consumption(): a lead is used once, on its first counted enrollment. Deleted enrollments don\'t count (setting).',L],
+ ['10. Working-day calendar','app_today() uses US Eastern time. is_working_day() is Mon–Fri minus holidays. Also last_working_days(), working_days_between() and add_working_days().',L],
+ ['11. Daily usage','Views v_consumed_leads, v_usage_daily_sdr and v_usage_daily_team: leads used and enrollments per day, for the team and each SDR.',L],
+ ['12. Usage analytics','v_usage_analytics: vs previous day, 7- and 15-day averages, same weekday last week, % vs average, and high/low/zero flags.',A('30% THRESHOLD TO CONFIRM')],
+ ['13. SDR stats','v_sdr_stats: 15-day rate (rate_window()), 7-day average, trend, rate vs team average, share of today, re-enrollments, and consume ratio.',A('CONSUME RATIO TO CONFIRM')],
+ ['14. Team KPIs & runway','v_team_runway: remaining TAM, team rate, today and last day, pace for week and month to date, runway, run-out date, 10-day target, leads to add, and status (under 3 days Critical, under 7 Low).',L],
+ ['15. Forecast','runway_forecast(10): day by day for the next 10 working days. Opening and closing TAM, expected use, % covered, and leads still to source.',L],
+ ['16. TAM burn','v_tam_burn_daily, _weekly and _monthly: used, vs previous period, cumulative % of TAM used, and whether the period is still in progress. v_burn_by_list shows the same per list.',L],
+ ['17. Drill-down & sync views','v_day_detail (the enrollments behind a day), v_sync_status (run log) and v_platform_users (mapping).',L],
+ ['18. Audit trail','log_activity() writes to activity_log on every upload, sync, mapping and deletion: who did it, what, and when.',L]
+];
+const S3=[
+ ['leads','TAM: one row per unique lead. Normalised email, phone and LinkedIn, the original row (raw), status, first_enrollment_id, first_enrolled_on.',L],
+ ['lead_batches','One row per uploaded list: file, list name, who uploaded it and when, and total, new, duplicate and invalid counts.',L],
+ ['enrollments','Copied from the platform. Unique (platform, ID). SDR, contact, sequence, enrolled_at and enrolled_on (ET), status, deleted, lead_id, first-for-lead flag, raw.',L],
+ ['sync_runs','One row per sync, from the API or CSV: read, new, updated, rejected, deleted, matched, outside TAM, unmapped, and the error.',L],
+ ['sdr_platform_users','Platform user → SDR mapping, with first and last seen.',L],
+ ['sdrs','The 4 SDRs (Regina Hirsch, Alexander Skodras, Duane Berry, Jimmy Oaks), plus an active flag.',L],
+ ['holidays','Company holidays (date, name).',A('EMPTY')],
+ ['settings','The rules: timezone, lookback 15, target 10, Low 7, Critical 3, flag 30%, require phone, reverse deletions, platform name.',L],
+ ['activity_log','Append-only audit trail for every write.',L],
+ ['Logic objects','26 functions and 13 views: every rule and number is computed in the database. The app does no maths of its own.',L]
+];
+const S4=[
+ ['Sign-in','Supabase Auth with email and password. Accounts are added by the admin, and public sign-up is to be switched off.',A('CREATE FIRST LOGIN')],
+ ['Data access','Every table needs a signed-in user. The anon/publishable key alone gets nothing. The secret key stays on the server only.',L],
+ ['Web app','Static HTML/JS (supabase-js, Chart.js, PapaParse) in DRG branding, on GitHub Pages. ?demo=1 shows read-only sample data.',L],
+ ['Repo & releases','Dollar-Revenue-Group/sdr-lead-tracker_Jay. Work happens on staging; gh-pages is built from web/; main is the release. Migrations 001–005 are in supabase/migrations.',L],
+ ['Testing','tests/run_local.sh runs an end-to-end SQL suite on a throwaway Postgres (all passing). Smoke-tested on the live project and rolled back.',L],
+ ['Netlify release','Merge staging into main once signed off, then host on Netlify.',N]
+];
+const S5=[
+ 'The tracker reads enrollments; it never assigns leads.',
+ 'TAM is built only from uploaded lead lists. No data provider or CRM is connected.',
+ 'A lead counts as used once, on its first enrollment. Re-enrollments add to the SDR\'s load only.',
+ 'Rates are averaged over the last 15 completed working days (US Eastern, Mon–Fri minus holidays).',
+ 'Target stock is 10 days. Under 7 is Low, and under 3 is Critical.',
+ 'Rows without a phone are rejected. Dedupe uses email, then phone, then LinkedIn.',
+ 'Syncs are idempotent: re-reading the same data never double-counts.',
+ 'All logic lives in the database; the web app only displays results.',
+ 'Test on staging and GitHub Pages first, then release on Netlify.'
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};
+document.getElementById('s1').innerHTML=S1.map(card).join('');
+document.getElementById('s2').innerHTML=S2.map(card).join('');
+document.getElementById('s3').innerHTML=S3.map(card).join('');
+document.getElementById('s4').innerHTML=S4.map(card).join('');
+document.getElementById('s5').innerHTML=S5.map(r=>`<li>${esc(r)}</li>`).join('');
+}
+</script>
+</body>
+</html>
