@@ -52,17 +52,17 @@ h2{font-size:21px;font-weight:500;margin:0 0 14px}
 </head>
 <body>
 <div class="wrap">
-<h1>SDR Lead Tracker — Architecture (v3, 2 Dec)</h1>
-<p class="sub">Updated after the 2 Dec review. The engine is a Supabase (Postgres) database in the team's GitHub repo. It's tested, but not yet deployed. The front end will be a web app with a login. Leads come in only by CSV, and they are assigned by hand, one SDR at a time. Consumption is measured from the leads assigned to each SDR each day, so there is no usage logging. No data providers or CRM are connected.</p>
+<h1>SDR Lead Tracker — Architecture (v4 draft, 4 Dec)</h1>
+<p class="sub">The tracker does <b>not</b> assign leads. SDRs get their leads through the sequence enrollment platform, and the tracker reads those enrollments on a schedule. From them it measures: leads left for the coming days, how many days the total leads will last, leads per SDR per day, each SDR's consume ratio, and TAM burn by day, week and month. The engine is a Supabase (Postgres) database plus a scheduled sync, kept in the team's GitHub repo. The front end is a web app, tested from GitHub first and then released on Netlify.</p>
 <div class="legend">
-  <span><i class="sw g"></i>Built (tested, not deployed)</span>
-  <span><i class="sw a"></i>Built — waiting on an input</span>
+  <span><i class="sw g"></i>Already built (reused)</span>
+  <span><i class="sw a"></i>Waiting on an input / to confirm</span>
   <span><i class="sw b"></i>To build</span>
   <span><i class="sw x"></i>Removed</span>
 </div>
 
 <section>
-<h2>1 · What feeds the tracker</h2>
+<h2>1 · Where the data comes from</h2>
 <div class="grid" id="s1"></div>
 </section>
 
@@ -74,72 +74,68 @@ h2{font-size:21px;font-weight:500;margin:0 0 14px}
 <div class="two">
 <section>
 <h2>3 · Front end (web app)</h2>
-<div class="grid" id="s3" style="--c:4"></div>
+<div class="grid" id="s3" style="--c:3"></div>
 </section>
 <section>
-<h2>4 · Rules agreed (2 Dec)</h2>
+<h2>4 · Rules (4 Dec)</h2>
 <ul class="rules" id="s4"></ul>
 </section>
 </div>
 
-<p class="foot">Test-run example: in the last 3 working days Regina and Alexander were assigned 60 a day, and Duane and Jimmy 40 a day (Jimmy as one 80-lead batch plus 40). That's a team rate of 200 a day. With 500 leads in the pool, runway is 2.5 days, which is <b>Critical</b>. The 10-day target is 2,000 leads, so 1,500 need to be added.</p>
+<p class="foot">TAM = every lead in the uploaded lead lists. A lead is consumed when it is first enrolled in a sequence. Remaining TAM = leads in the lists that haven't been enrolled yet. Hosting order: GitHub → test → Netlify.</p>
 </div>
 
 <script>
 {
 const G='BUILT',N=['b','NEW'],A=t=>['a',t],X=['x','REMOVED'];
 const S1=[
- ['CSV lead upload','The admin uploads any lead CSV, with an optional label. Rows are checked, duplicates are skipped, and new leads join the pool.',N],
- ['Manual assignment','The admin assigns one SDR at a time: the SDR, the number of leads, and the date. The oldest leads go first. There is no split and no auto-assign.',N],
- ['Return to pool (undo)','The admin sends part or all of an assignment back to the pool, with a reason.',N],
- ['SDR roster','Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks are loaded. An SDR can be added or paused later.',G],
+ ['Lead lists (TAM)','The admin uploads each lead list as a CSV before it goes into sequences. Together the lists make up the TAM: every lead available to call.',G],
+ ['Sequence enrollment platform','The source of truth for who got which lead and when. The tracker reads enrollments from its API on a schedule: the lead, the SDR, the sequence, the enrolled date and the status.',A('WAITING ON PLATFORM + API ACCESS')],
+ ['SDR mapping','Links each platform user to an SDR in the tracker: Regina Hirsch, Alexander Skodras, Duane Berry and Jimmy Oaks.',N],
  ['Holidays','Company holidays are skipped, like weekends. The table is ready but empty.',A('WAITING ON HOLIDAY LIST')],
- ['Usage logging','Removed. What each SDR consumes is worked out from the leads assigned to them each day. Nobody enters how many leads they used.',X]
+ ['Assignment in the tracker','Removed. Leads are assigned in the sequence platform. The tracker only reads what happened there.',X],
+ ['Undo / returns & usage logging','Removed. Unenrollments come from the platform, and consumption is measured from enrollments. Nobody enters anything by hand.',X]
 ];
 const S2=[
  ['1. Settings','US Eastern time. Working days are Monday to Friday, minus holidays. The rate looks back 15 working days. Target stock is 10 days. Under 7 days is Low and under 3 is Critical. A phone number is required.',G],
- ['2. Read columns','Column names are matched loosely ("First Name", "first_name", "FirstName"). Each row is mapped to name, email, phone, company, title, LinkedIn and country, and the original row is kept.',G],
- ['3. Validate','Rejects a row with no phone number of at least 7 digits, or with no email, phone or LinkedIn. If a cell holds several numbers, the first is used.',G],
- ['4–5. Dedupe','Each lead is matched on its email, else its phone, else its LinkedIn, within the file and against every lead ever uploaded. The admin sees total, new, duplicate and invalid counts.',G],
- ['6. Lead pool','The upload is saved with its counts. New leads wait as Available, queued by upload time.',G],
- ['7. Assign check','The SDR must be active and the number above 0. The pool must hold enough leads. If it doesn\'t, the request is refused, unless the admin allows a partial assignment.',G],
- ['8. Assign','The N oldest Available leads become Assigned and are linked to the SDR. An assignment record saves the date, count and who did it. A count-only option covers leads handed over outside the system.',G],
- ['9. Count as consumed','Every assigned lead counts as consumed by that SDR on its assignment date. Nobody enters usage.',G],
- ['10–11. Undo checks','A reason is required. The assignment must still have leads on it, and the count must be between 1 and what\'s left. The admin confirms the SDR hasn\'t called those leads.',G],
- ['12. Undo return','The leads go back to Available in their original queue place, last-assigned first. The assignment is kept and marked Partially returned or Reverted. The return is recorded, and the returned leads stop counting as consumed.',G],
- ['13. SDR daily rate','Net leads assigned over the last 15 completed working days, divided by the working days since the SDR\'s first assignment. A day with no assignment counts as 0, so a multi-day batch is spread across its days.',G],
- ['14. Team rate','The sum of the active SDRs\' daily rates. The weekly need is the team rate × 5.',G],
- ['15. Runway & status','Pool ÷ team rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, 7 or more is Healthy, and 10 or more is At target.',G],
- ['16. Target & gap','Target stock is the team rate × 10 days. Leads to add is the target minus the pool, never below 0.',G],
- ['17. Forecast','Day by day for the next 10 working days: opening pool, use, closing pool, % covered, and leads still to source. Today only counts what\'s still left to assign.',G],
- ['18. History','Day by day and week by week, per SDR and for the team: assigned, returned and days assigned. Also each SDR\'s share of all leads, and results per upload.',G],
- ['19. Activity log','Every upload, assignment and return, with who did it and when. Entries can\'t be edited or deleted.',G],
- ['20. Security','Row-level security is on for every table. Only signed-in users can read or write.',G],
- ['21. Tests','A local Postgres run covers import, dedupe, re-upload, assignment, a short pool, rate maths, partial and full undo, and every view. All pass.',G],
- ['22. Deploy','Run the 4 migration files and the seed file on the Supabase project.',A('WAITING ON PROJECT')],
- ['23. Hosting','A Netlify site for the web app, with the Supabase URL and public key in its settings.',A('WAITING ON NETLIFY ACCOUNT')],
- ['24. Login accounts','Create a login for each person who needs access.',N]
+ ['2–3. Read & validate lists','Column names are matched loosely. A row with no phone number of at least 7 digits, or with no email, phone or LinkedIn, is rejected. The original row is kept.',G],
+ ['4–5. Dedupe lists','Each lead is matched on its email, else its phone, else its LinkedIn, within the file and against every list ever uploaded. Upload result: total, new, duplicate and invalid counts.',G],
+ ['6. TAM pool','Every new lead joins the TAM as Not enrolled, tagged with its list and upload date.',G],
+ ['7. Pull enrollments','A scheduled sync calls the platform\'s API and fetches only enrollments that are new or changed since the last run: enrollment ID, contact email and phone, SDR, sequence, enrolled date and status.',N],
+ ['8. Save once','Each enrollment is stored once under its platform ID, along with the raw data. Running a sync twice never double-counts.',N],
+ ['9. Map SDR','The platform user becomes one of the 4 SDRs. An unknown user is flagged and isn\'t counted until it\'s mapped.',N],
+ ['10. Match to TAM','Each enrollment is matched to a TAM lead by email, then phone, then LinkedIn. The lead becomes Enrolled (consumed), with its SDR and date.',N],
+ ['11. Outside TAM','An enrollment with no matching lead in any list is counted separately as "outside TAM" and shown, so the missing list can be uploaded.',N],
+ ['12. Consumed once','A lead counts as consumed once, on its first enrollment date. A re-enrollment counts toward that SDR\'s daily load, but not toward TAM burn again.',N],
+ ['13. Corrections','If an enrollment is deleted in the platform, the next sync reverses it and the lead goes back to Not enrolled.',A('RULE TO CONFIRM')],
+ ['14. Leads per SDR per day','Enrollments per SDR for each working day, plus today, this week and this month.',N],
+ ['15. SDR daily rate','Leads enrolled per working day over the last 15 completed working days, counted from the SDR\'s first enrollment. A day with no enrollments counts as 0.',G],
+ ['16. Consume ratio','Each SDR\'s share of the team\'s enrollments, and their daily rate compared with the team average per SDR.',A('DEFINITION TO CONFIRM')],
+ ['17. Team burn rate','The sum of the active SDRs\' daily rates: how many TAM leads the team uses per working day.',G],
+ ['18. TAM burn: day / week / month','New TAM leads consumed per day, per week and per month. For each: the change from the previous period, the % of TAM used so far, and burn per list.',N],
+ ['19. Runway & status','Remaining TAM ÷ team burn rate gives working days left, plus a run-out date. Under 3 days is Critical, under 7 is Low, 7 or more is Healthy, and 10 or more is At target.',G],
+ ['20. Target & gap','Target stock is the team burn rate × 10 days. Leads to add is the target minus the remaining TAM, never below 0.',G],
+ ['21. Forecast','Day by day for the next 10 working days: opening TAM, expected use, closing TAM, % covered, and leads still to source. Today only counts enrollments that haven\'t happened yet.',G],
+ ['22. Sync log','Each run records when it ran and how many records were read, new, matched, unmatched or errored. A failed run shows a banner on the dashboard.',N]
 ];
 const S3=[
- ['Login','Email login. Without it, nothing is visible.'],
- ['Dashboard','Pool, team rate, runway, status, leads to add, and the 10-day forecast chart.'],
- ['Upload','Drop a CSV, preview it, then see new, duplicate and invalid counts.'],
- ['Assign','Pick an SDR, a number and a date, with the live pool count.'],
- ['Returns','Return part or all of an assignment, with a reason.'],
- ['SDR view','Each SDR\'s daily rate, assigned history, and share of leads.'],
- ['History','Daily and weekly tables, uploads, the activity log, and CSV export.'],
- ['Settings','Holidays, thresholds, and the SDR roster.']
+ ['Dashboard','Remaining TAM, days left, status, run-out date, leads to add, and the 10-day forecast.'],
+ ['TAM burn','Daily, weekly and monthly burn charts, compared with the previous period, with the split by list.'],
+ ['SDR view','Leads per day, the 15-day rate and the consume ratio for each SDR.'],
+ ['Lead lists','Upload a CSV, preview it, then see new, duplicate and invalid counts. Also shows what\'s left of each list.'],
+ ['Sync status','Last run, counts, errors, unmapped users, and enrollments outside TAM.'],
+ ['Settings','SDR mapping, holidays, and the thresholds.']
 ];
 const S4=[
- 'Leads come in only by CSV upload. No data providers or CRM are connected.',
- 'Assignment is manual only. Each SDR is assigned separately.',
- 'Consumption = leads assigned. Nobody logs usage. Returned leads stop counting.',
- 'Daily rate = net leads assigned per working day over the last 15 working days.',
+ 'The tracker does not assign leads. Assignment happens in the sequence platform, and the tracker reads it.',
+ 'TAM is built only from uploaded lead lists. No data providers are connected.',
+ 'Consumption = enrollment. A lead counts as consumed once, on its first enrollment date.',
+ 'The daily rate is the average over the last 15 working days.',
  'Target stock is 10 days. Under 7 days is Low, and under 3 days is Critical.',
  'Rows without a phone number are rejected. Duplicates are matched on email, then phone, then LinkedIn.',
- 'The oldest leads are assigned first.',
- 'An undo needs a reason. Nothing is ever deleted.',
- '"Today" is set by US Eastern time. Working days are Monday to Friday, minus holidays.'
+ 'Nothing is entered by hand except list uploads and settings.',
+ '"Today" is set by US Eastern time. Working days are Monday to Friday, minus holidays.',
+ 'Test from GitHub first, then release on Netlify.'
 ];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const card=([h,p,st])=>{const [cls,label]=Array.isArray(st)?st:['',st];return `<div class="card ${cls}"><h3>${esc(h)}</h3><p>${esc(p)}</p><span class="pill">${esc(label)}</span></div>`};

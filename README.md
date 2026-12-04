@@ -3,7 +3,7 @@
 DRG's internal system for tracking the calling leads assigned to SDRs: uploads, daily
 assignments, consumption, and how many days of leads are left.
 
-- Process flow (visual): [docs/architecture.html](docs/architecture.html) / `docs/SDR-Lead-Tracker-Architecture-v3.png`
+- Process flow (visual): [docs/architecture.html](docs/architecture.html) / `docs/SDR-Lead-Tracker-Architecture-v4-draft.png`
 - Architecture, data model, API and analytics: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Database migrations: `supabase/migrations/`
 - Seed data (SDR roster): `supabase/seed.sql`
