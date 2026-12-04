@@ -7,10 +7,13 @@ DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is 
 - Connecting the platform: [docs/SYNC.md](docs/SYNC.md)
 - Database: `supabase/migrations/` (apply in order), then `supabase/seed.sql`
 - Local test: `bash tests/run_local.sh` (needs a local Postgres)
+- Web app: `web/`, static HTML/JS in DRG branding (Supabase JS, Chart.js, PapaParse from CDNs, no build step)
+  - Run locally: `cd web && python3 -m http.server 8765`, then open http://localhost:8765
+  - Sample-data mode, no login and read-only: open `?demo=1`. The snapshot is rebuilt with `bash scripts/export_demo.sh`.
 
 ## Environments
 
-- **Database:** Supabase project "SDR Lead Tracker" in the Techjays (TJ) organisation, ref `uzxrvxxtnisfzrzahhxy`, region us-east-1. All 4 migrations and the seed were applied on 4 Dec 2026 through the SQL editor.
+- **Database:** Supabase project "SDR Lead Tracker" in the Techjays (TJ) organisation, ref `uzxrvxxtnisfzrzahhxy`, region us-east-1. Migrations 001–004 and the seed were applied on 4 Dec 2026, and 005 (chunked uploads) after it, all through the SQL editor.
 
 ## Branches
 
@@ -22,4 +25,6 @@ DRG's internal tracker for calling leads. It shows how much lead stock (TAM) is 
 - [x] Backend v4: schema, list import, enrollment sync and matching, usage analytics, TAM burn, runway and forecast, tests
 - [x] Deployed to Supabase (Techjays), with a rolled-back smoke test passing
 - [ ] Platform connector (waiting on which platform, and API access)
-- [ ] Front end
+- [x] Web app on staging: Daily usage dashboard, TAM & runway, TAM burn, SDRs, Lead lists (CSV upload), Sync (enrollment CSV import), Settings
+- [ ] Logins created in Supabase Auth, public sign-ups turned off
+- [ ] Hosting: Netlify, once staging is signed off

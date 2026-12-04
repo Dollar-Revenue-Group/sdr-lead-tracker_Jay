@@ -40,7 +40,7 @@ flowchart LR
 
 | Function | Purpose |
 |---|---|
-| `import_lead_batch(file_name, rows, list_name, notes)` | Upload a lead list. Column names are matched loosely, rows with no phone are rejected, and duplicates are matched on email, then phone, then LinkedIn, against every list. Afterwards, enrollments that were outside TAM are re-matched against the new leads. |
+| `import_lead_batch(file_name, rows, list_name, notes, actor, batch_id)` | Upload a lead list. Column names are matched loosely, rows with no phone are rejected, and duplicates are matched on email, then phone, then LinkedIn, against every list. Afterwards, enrollments that were outside TAM are re-matched against the new leads. Pass `batch_id` to append a chunk to the same upload; the web app sends large files in chunks of 2,000 rows. |
 | `start_sync(platform, source)` → run id | Opens a sync run. |
 | `ingest_enrollments(rows, platform, run_id)` | Saves a page of enrollments from the API or a CSV export. It is idempotent (it upserts by platform ID, or by a hash when the data has no ID), records platform users, maps SDRs, matches each enrollment to a TAM lead, and recomputes which enrollment is each lead's first. |
 | `mark_enrollments_deleted(platform, ids, run_id)` | Marks enrollments as deleted in the platform. Their leads go back to Not enrolled. |
@@ -91,3 +91,17 @@ Signed-in users of the web app can read and write. The public anon key alone get
 - a late list re-matching outside-TAM enrollments
 - CSV exports with no IDs
 - every view
+
+## Web app (`web/`)
+
+Static HTML/JS in DRG branding: dark #0E0E0E, a green-to-lime gradient (#1BDF4D → #D9E021) and Montserrat. The charts use 4 SDR colours validated for colour-blind separation on the dark surface. Sign-in uses Supabase email and password; `?demo=1` shows a read-only sample.
+
+| Screen | Reads | Writes |
+|---|---|---|
+| Daily usage | `v_team_runway`, `v_sdr_stats`, `v_usage_daily_sdr`, `v_usage_analytics`, `v_burn_by_list`, `v_day_detail` (when you click a day) | |
+| TAM & runway | `v_team_runway`, `runway_forecast(10)` | |
+| TAM burn | `v_tam_burn_daily` / `_weekly` / `_monthly` | |
+| SDRs | `v_sdr_stats`, `v_usage_analytics` | |
+| Lead lists | `v_burn_by_list` | `import_lead_batch` (in chunks) |
+| Sync | `v_sync_status`, `settings.platform_name` | `start_sync` → `ingest_enrollments` (1,000 rows per call) → `finish_sync` |
+| Settings | `v_platform_users`, `sdrs`, `holidays`, `settings` | `map_platform_user`, `sdrs`, `holidays`, `settings` |

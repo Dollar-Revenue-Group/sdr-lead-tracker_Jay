@@ -139,6 +139,18 @@ do $$ begin
   assert not exists (select 1 from enrollments where email='csv2@outside.test'), 'unparseable date rejected';
 end $$;
 
+-- 10) Chunked upload: two chunks land in one upload record
+select (import_lead_batch('chunked.csv', '[{"Email":"c1@chunk.test","Phone":"+1 777 100 0001"},{"Email":"c2@chunk.test","Phone":"+1 777 100 0002"}]'::jsonb, 'Chunked')->>'batch_id') as chunk_batch \gset
+select import_lead_batch('chunked.csv', '[{"Email":"c3@chunk.test","Phone":"+1 777 100 0003"},{"Email":"c1@chunk.test","Phone":"+1 777 100 0001"},{"Email":"nophone@chunk.test"}]'::jsonb, 'Chunked', null, 'admin', :'chunk_batch') as chunk_2;
+do $$ begin
+  assert (select count(*) from lead_batches where file_name='chunked.csv') = 1, 'one upload record';
+  assert (select total_rows from lead_batches where file_name='chunked.csv') = 5, 'total 5';
+  assert (select inserted_rows from lead_batches where file_name='chunked.csv') = 3, 'inserted 3';
+  assert (select duplicate_rows from lead_batches where file_name='chunked.csv') = 1, 'duplicate 1';
+  assert (select invalid_rows from lead_batches where file_name='chunked.csv') = 1, 'invalid 1';
+  assert (select value #>> '{}' from settings where key='platform_name') = 'sequence_platform', 'platform_name setting';
+end $$;
+
 \echo '=== v_team_runway (KPI row) ==='
 \x on
 select today, total_tam, remaining_tam, pct_tam_used, team_daily_rate, used_today, used_last_day, change_vs_last_day,

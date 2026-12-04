@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDR Lead Tracker · DRG</title>
+<link rel="icon" href="assets/drg-logo-white.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- Sign in -->
+<section id="login" class="login hidden">
+  <div class="login-card">
+    <img src="assets/drg-logo-white.svg" alt="DRG" class="login-logo">
+    <h1>SDR Lead Tracker</h1>
+    <p class="mute">Sign in with your DRG tracker account.</p>
+    <form id="login-form">
+      <label>Email<input type="email" id="login-email" autocomplete="username" required></label>
+      <label>Password<input type="password" id="login-password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+    <a class="link" href="?demo=1">Explore with sample data instead →</a>
+  </div>
+</section>
+
+<!-- App -->
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand">
+      <img src="assets/drg-logo-white.svg" alt="DRG">
+      <div><strong>SDR Lead Tracker</strong><span>Dollar Revenue Group</span></div>
+    </div>
+    <nav id="nav">
+      <a href="#dashboard" data-route="dashboard">Daily usage</a>
+      <a href="#tam" data-route="tam">TAM &amp; runway</a>
+      <a href="#burn" data-route="burn">TAM burn</a>
+      <a href="#sdrs" data-route="sdrs">SDRs</a>
+      <a href="#lists" data-route="lists">Lead lists</a>
+      <a href="#sync" data-route="sync">Sync</a>
+      <a href="#settings" data-route="settings">Settings</a>
+    </nav>
+    <div class="side-foot">
+      <div id="who" class="mute small"></div>
+      <button id="signout" class="btn ghost small">Sign out</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <div>
+        <h1 id="page-title">Daily usage</h1>
+        <p id="page-sub" class="mute"></p>
+      </div>
+      <div class="top-right">
+        <span id="demo-badge" class="pill demo hidden">Sample data · read-only</span>
+        <span id="today" class="mute small"></span>
+        <button id="refresh" class="btn ghost small" title="Reload data">Refresh</button>
+      </div>
+    </header>
+    <div id="banners"></div>
+    <div id="view" class="view"></div>
+  </main>
+</div>
+
+<!-- Day detail drawer -->
+<div id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-panel">
+    <div class="drawer-head"><h2 id="drawer-title"></h2><button class="btn ghost small" id="drawer-close">Close</button></div>
+    <div id="drawer-body"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
