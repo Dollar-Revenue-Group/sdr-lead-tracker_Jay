@@ -1,7 +1,7 @@
 // Data layer: Supabase in normal use, a read-only JSON snapshot in demo mode (?demo=1).
 (function () {
   const cfg = window.APP_CONFIG;
-  const DEMO = new URLSearchParams(location.search).has('demo');
+  const DEMO = !!cfg.FORCE_DEMO || new URLSearchParams(location.search).has('demo');
   let sb = null, demo = null;
 
   if (!DEMO) sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
